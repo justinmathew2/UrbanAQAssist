@@ -4,8 +4,8 @@ import {
   fetchOpenMeteoSnapshot,
   searchOpenMeteoLocations,
 } from '../shared/airQuality.js';
+import { BoundedTtlCache } from '../shared/cache.js';
 import type { AirQualitySnapshot, LocationInfo } from '../shared/types.js';
-import { BoundedTtlCache } from './cache.js';
 import { SERVER_CONFIG } from './config.js';
 import { assertAllowedOutboundUrl } from './security.js';
 
@@ -40,6 +40,7 @@ async function fetchJsonWithTimeout<T>(rawUrl: string): Promise<T> {
   }
 }
 
+/** Searches matching urban locations via Open-Meteo geocoding with bounded TTL caching. */
 export async function searchLocations(query: string): Promise<LocationInfo[]> {
   const normalized = query.trim().toLowerCase();
   const cached = geocodeCache.get(normalized);
@@ -50,6 +51,7 @@ export async function searchLocations(query: string): Promise<LocationInfo[]> {
   return results;
 }
 
+/** Retrieves live air-quality/meteorology telemetry or falls back to winter-smog simulation. */
 export async function getAirQualitySnapshot(
   location: LocationInfo,
   simulateSevereSmog = false,
@@ -68,7 +70,9 @@ export async function getAirQualitySnapshot(
     const snapshot = await fetchOpenMeteoSnapshot(location, fetchJsonWithTimeout);
     airQualityCache.set(cacheKey, snapshot);
     return snapshot;
-  } catch {
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : 'unknown upstream error';
+    console.warn(`[airQualityService] Falling back to winter-smog simulation: ${reason}`);
     return buildWinterSmogSimulation(location);
   }
 }

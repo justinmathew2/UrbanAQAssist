@@ -33,14 +33,18 @@ export function SmogOverview({ plan }: SmogOverviewProps) {
         : AlertTriangle;
 
   return (
-    <section className="overview-grid" aria-live="polite" aria-label="Current air quality and 24-hour smog forecast">
+    <section
+      className="overview-grid"
+      aria-live="polite"
+      aria-label="Current air quality and 24-hour smog forecast"
+    >
       <div className="card">
         <div className="item-header">
           <div>
-            <h2 style={{ margin: 0, fontSize: '1.15rem' }}>
+            <h2 className="section-heading-lg">
               {location.name}, {location.country}
             </h2>
-            <p className="muted" style={{ margin: '0.15rem 0 0' }}>
+            <p className="muted muted-top">
               {snapshot.source === 'open-meteo-live'
                 ? 'Live Open-Meteo atmospheric & AQI telemetry'
                 : 'Winter thermal-inversion smog simulation'}
@@ -52,9 +56,7 @@ export function SmogOverview({ plan }: SmogOverviewProps) {
           </span>
         </div>
 
-        <p style={{ margin: '0.65rem 0 0', fontSize: '0.92rem' }}>
-          {classification.guidance}
-        </p>
+        <p className="body-copy">{classification.guidance}</p>
 
         <div className="kpi-grid">
           <div className="kpi-tile">
@@ -80,10 +82,10 @@ export function SmogOverview({ plan }: SmogOverviewProps) {
         </div>
       </div>
 
-      <div className="card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+      <div className="card overview-chart-card">
         <div>
           <div className="item-header">
-            <h2 style={{ margin: 0, fontSize: '1.05rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+            <h2 className="section-heading">
               <ThermometerSnowflake size={18} aria-hidden="true" />
               24-Hour Winter Smog &amp; Dispersion Curve
             </h2>
@@ -91,23 +93,21 @@ export function SmogOverview({ plan }: SmogOverviewProps) {
               Inversion Risk: {inversionRisk.level} ({inversionRisk.score}/100)
             </span>
           </div>
-          <p className="muted" style={{ margin: '0.2rem 0 0.65rem' }}>
-            {inversionRisk.reason}
-          </p>
+          <p className="muted muted-y">{inversionRisk.reason}</p>
         </div>
 
         <svg
+          className="chart-svg"
           viewBox={`0 0 ${chartWidth} ${chartHeight}`}
           role="img"
           aria-label={`24 hour PM2.5 forecast chart. Best outdoor window ${windows.bestWindowLabel} averaging ${windows.bestWindowAvgPm25} micrograms per cubic meter. Worst smog window ${windows.worstWindowLabel} averaging ${windows.worstWindowAvgPm25}.`}
-          style={{ width: '100%', height: 'auto', maxHeight: '175px' }}
         >
           <line
             x1={padX}
             y1={padY + plotH - (35 / maxPm) * plotH}
             x2={chartWidth - padX}
             y2={padY + plotH - (35 / maxPm) * plotH}
-            stroke="#0f766e"
+            stroke="#115e59"
             strokeDasharray="4 4"
             strokeWidth="1.2"
           />
@@ -115,7 +115,7 @@ export function SmogOverview({ plan }: SmogOverviewProps) {
             x={padX + 4}
             y={padY + plotH - (35 / maxPm) * plotH - 4}
             fontSize="10"
-            fill="#0f766e"
+            fill="#115e59"
             fontWeight="700"
           >
             35 ug/m3 caution threshold
@@ -142,7 +142,7 @@ export function SmogOverview({ plan }: SmogOverviewProps) {
                   y={chartHeight - 3}
                   textAnchor="middle"
                   fontSize="10"
-                  fill="#475569"
+                  fill="#334155"
                 >
                   {pt.hourLabel}
                 </text>
@@ -151,16 +151,16 @@ export function SmogOverview({ plan }: SmogOverviewProps) {
           })}
         </svg>
 
-        <div className="two-col" style={{ marginTop: '0.5rem' }}>
+        <div className="two-col two-col-top">
           <div className="kpi-tile">
             <div className="kpi-label">Best Outdoor Window</div>
-            <div style={{ fontWeight: 800, color: '#14532d' }}>
+            <div className="window-good">
               {windows.bestWindowLabel} ({windows.bestWindowAvgPm25} ug/m3)
             </div>
           </div>
           <div className="kpi-tile">
             <div className="kpi-label">Peak Smog Trap (Stay Indoors)</div>
-            <div style={{ fontWeight: 800, color: '#7f1d1d' }}>
+            <div className="window-danger">
               {windows.worstWindowLabel} ({windows.worstWindowAvgPm25} ug/m3)
             </div>
           </div>
@@ -169,4 +169,3 @@ export function SmogOverview({ plan }: SmogOverviewProps) {
     </section>
   );
 }
-

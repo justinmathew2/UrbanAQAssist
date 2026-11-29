@@ -4,7 +4,11 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_HOUSEHOLD_PROFILE } from '../shared/engine.js';
 import { PRESET_LOCATIONS } from '../server/airQualityService.js';
 import { createApp } from '../server/app.js';
-import { assertAllowedOutboundUrl } from '../server/security.js';
+import {
+  assertAllowedOutboundUrl,
+  createRateLimiter,
+  parseOptionalApiKeyHeader,
+} from '../server/security.js';
 
 interface TestResponse {
   status: number;
@@ -91,7 +95,10 @@ describe('UrbanAQ API & Security Suite', () => {
     expect(res.status).toBe(200);
     expect(res.headers['x-content-type-options']).toBe('nosniff');
     expect(res.headers['x-frame-options']).toBe('DENY');
+    expect(res.headers['cross-origin-opener-policy']).toBe('same-origin');
+    expect(res.headers['strict-transport-security']).toContain('max-age=');
     expect(String(res.headers['content-security-policy'])).toContain("default-src 'self'");
+    expect(String(res.headers['content-security-policy'])).not.toContain('unsafe-inline');
     expect(res.headers['x-powered-by']).toBeUndefined();
 
     const body = res.json<{ status: string; service: string }>();
@@ -190,5 +197,43 @@ describe('UrbanAQ API & Security Suite', () => {
     expect(
       assertAllowedOutboundUrl('https://air-quality-api.open-meteo.com/v1/air-quality').hostname,
     ).toBe('air-quality-api.open-meteo.com');
+  });
+
+  it('validates optional Gemini API key header format strictly', () => {
+    expect(parseOptionalApiKeyHeader(undefined)).toBeUndefined();
+    expect(parseOptionalApiKeyHeader('short')).toBeUndefined();
+    expect(parseOptionalApiKeyHeader('bad key with spaces!!')).toBeUndefined();
+    expect(parseOptionalApiKeyHeader('AIzaSyD-validKeyFormat_1234567890')).toBe(
+      'AIzaSyD-validKeyFormat_1234567890',
+    );
+  });
+
+  it('enforces sliding-window rate limits with HTTP 429', () => {
+    const limiter = createRateLimiter(60_000, 2);
+    let nextCalls = 0;
+    let lastStatus = 200;
+    const mockReq = { ip: '10.0.0.5' } as unknown as Parameters<typeof limiter>[0];
+    const mockRes = {
+      status(code: number) {
+        lastStatus = code;
+        return this;
+      },
+      json() {
+        return this;
+      },
+    } as unknown as Parameters<typeof limiter>[1];
+
+    limiter(mockReq, mockRes, () => {
+      nextCalls += 1;
+    });
+    limiter(mockReq, mockRes, () => {
+      nextCalls += 1;
+    });
+    limiter(mockReq, mockRes, () => {
+      nextCalls += 1;
+    });
+
+    expect(nextCalls).toBe(2);
+    expect(lastStatus).toBe(429);
   });
 });

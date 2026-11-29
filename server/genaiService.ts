@@ -67,7 +67,9 @@ export async function generateCopilotResponse(
     } finally {
       clearTimeout(timer);
     }
-  } catch {
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : 'unknown error';
+    console.warn(`[genaiService] Using deterministic fallback: ${reason}`);
     return buildDeterministicGroundedResponse(sanitized, plan, profile, false);
   }
 }

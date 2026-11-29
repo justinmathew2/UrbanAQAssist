@@ -45,7 +45,7 @@ export function LocationBar({
     <section className="card location-bar" aria-label="City and air quality location selector">
       <form className="search-row" onSubmit={handleSearch}>
         <div className="search-input-wrap">
-          <label htmlFor="city-search-input" className="skip-link">
+          <label htmlFor="city-search-input" className="sr-only">
             Search your city
           </label>
           <input
@@ -55,7 +55,6 @@ export function LocationBar({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search any city (e.g., Delhi, Lahore, Milan, Chicago)..."
-            aria-label="Search any city"
           />
         </div>
         <button type="submit" className="btn btn-primary" disabled={searching}>
@@ -65,34 +64,33 @@ export function LocationBar({
       </form>
 
       {error && (
-        <p role="alert" className="muted" style={{ color: '#991b1b', margin: 0 }}>
+        <p role="alert" className="error-text">
           {error}
         </p>
       )}
 
       {results.length > 0 && (
-        <div className="search-results" role="list" aria-label="City search results">
+        <ul className="search-results" aria-label="City search results">
           {results.map((loc) => (
-            <button
-              key={`${loc.name}-${loc.latitude}-${loc.longitude}`}
-              type="button"
-              className="chip"
-              onClick={() => {
-                onSelectLocation(loc);
-                setResults([]);
-              }}
-            >
-              <MapPin size={12} aria-hidden="true" /> {loc.name}
-              {loc.admin1 ? `, ${loc.admin1}` : ''}, {loc.country}
-            </button>
+            <li key={`${loc.name}-${loc.latitude}-${loc.longitude}`}>
+              <button
+                type="button"
+                className="chip"
+                onClick={() => {
+                  onSelectLocation(loc);
+                  setResults([]);
+                }}
+              >
+                <MapPin size={12} aria-hidden="true" /> {loc.name}
+                {loc.admin1 ? `, ${loc.admin1}` : ''}, {loc.country}
+              </button>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
 
       <div className="preset-chips" role="group" aria-label="Winter smog city presets">
-        <span className="muted" style={{ fontWeight: 700 }}>
-          Quick cities:
-        </span>
+        <span className="muted muted-bold">Quick cities:</span>
         {presets.map((preset) => {
           const isSelected =
             preset.name === selectedLocation.name &&
@@ -113,4 +111,3 @@ export function LocationBar({
     </section>
   );
 }
-

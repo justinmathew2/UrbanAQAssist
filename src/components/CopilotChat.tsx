@@ -88,9 +88,9 @@ export function CopilotChat({
 
   return (
     <div className="stack">
-      <div className="item-card" style={{ background: 'var(--surface-muted)' }}>
+      <div className="item-card card-muted">
         <div className="item-header">
-          <h3 style={{ margin: 0, fontSize: '1rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+          <h3 className="section-heading">
             <Sparkles size={18} aria-hidden="true" />
             Grounded GenAI Smog Copilot
           </h3>
@@ -104,18 +104,19 @@ export function CopilotChat({
             {optionalKey ? 'Session Gemini Key Active' : 'Optional Gemini Key'}
           </button>
         </div>
-        <p className="muted" style={{ margin: 0 }}>
+        <p className="muted muted-none">
           Answers are strictly grounded in {location.name}&apos;s live telemetry, your household profile, and computed impact numbers.
         </p>
 
         {showKeyBox && (
-          <div className="field-group" style={{ marginTop: '0.75rem' }}>
+          <div className="field-group field-group-spaced">
             <label htmlFor="optional-gemini-key">
               Optional Gemini API Key (kept in memory for this session only, never stored)
             </label>
             <input
               id="optional-gemini-key"
               type="password"
+              autoComplete="off"
               className="input"
               value={optionalKey}
               onChange={(e) => setOptionalKey(e.target.value)}
@@ -147,51 +148,59 @@ export function CopilotChat({
               turn.role === 'user' ? 'chat-user' : 'chat-assistant'
             }`}
           >
-            <div style={{ whiteSpace: 'pre-line', fontSize: '0.92rem' }}>{turn.content}</div>
+            <span className="sr-only">
+              {turn.role === 'user' ? 'You asked:' : 'UrbanAQ Copilot replied:'}
+            </span>
+            <div className="chat-text">{turn.content}</div>
             {turn.meta && (
-              <div style={{ marginTop: '0.6rem', display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+              <div className="chat-meta">
                 {turn.meta.highlights.length > 0 && (
-                  <ul style={{ margin: 0, paddingLeft: '1.1rem', fontSize: '0.84rem' }}>
+                  <ul className="chat-highlights">
                     {turn.meta.highlights.map((h) => (
                       <li key={h}>{h}</li>
                     ))}
                   </ul>
                 )}
-                <div className="impact-pill" style={{ alignSelf: 'flex-start' }}>
+                <div className="impact-pill impact-pill-start">
                   {turn.meta.directImpactNote}
                 </div>
-                <span className="muted" style={{ fontSize: '0.75rem' }}>
-                  Engine: {turn.meta.model}
-                </span>
+                <span className="muted chat-engine">Engine: {turn.meta.model}</span>
               </div>
             )}
           </div>
         ))}
         {loading && (
-          <div className="chat-bubble chat-assistant muted">
+          <div className="chat-bubble chat-assistant muted" role="status">
             Analyzing live dispersion window and household impact...
           </div>
         )}
       </div>
 
       {error && (
-        <p role="alert" className="muted" style={{ color: '#991b1b', margin: 0 }}>
+        <p role="alert" className="error-text">
           {error}
         </p>
       )}
 
       <form className="search-row" onSubmit={handleFormSubmit}>
         <div className="search-input-wrap">
+          <label htmlFor="copilot-question-input" className="sr-only">
+            Ask the UrbanAQ copilot
+          </label>
           <input
+            id="copilot-question-input"
             type="text"
             className="input"
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
             placeholder="Ask about school walks, cooking smoke, N95 masks, or CO2e savings..."
-            aria-label="Ask the UrbanAQ copilot"
           />
         </div>
-        <button type="submit" className="btn btn-primary" disabled={loading || question.trim().length < 2}>
+        <button
+          type="submit"
+          className="btn btn-primary"
+          disabled={loading || question.trim().length < 2}
+        >
           <Send size={16} aria-hidden="true" />
           Ask Copilot
         </button>
@@ -199,4 +208,3 @@ export function CopilotChat({
     </div>
   );
 }
-

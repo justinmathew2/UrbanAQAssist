@@ -13,19 +13,17 @@ export function HouseholdProfiler({ profile, onChange }: HouseholdProfilerProps)
 
   return (
     <aside className="card" aria-label="Household context and lifestyle profile">
-      <h2 style={{ margin: '0 0 0.25rem', fontSize: '1.05rem', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+      <h2 className="section-heading">
         <Users size={18} aria-hidden="true" />
         Household &amp; Lifestyle Context
       </h2>
-      <p className="muted" style={{ margin: '0 0 0.9rem' }}>
+      <p className="muted muted-y">
         Every routine, indoor hack, and impact calculation adapts dynamically to your home.
       </p>
 
       <div className="profiler-form">
-        <fieldset style={{ border: 'none', padding: 0, margin: 0 }}>
-          <legend style={{ fontSize: '0.82rem', fontWeight: 700, marginBottom: '0.35rem' }}>
-            Sensitive Household Members
-          </legend>
+        <fieldset className="fieldset-clean">
+          <legend className="legend-label">Sensitive Household Members</legend>
           <div className="checkbox-list">
             <label className="checkbox-item">
               <input
@@ -83,6 +81,7 @@ export function HouseholdProfiler({ profile, onChange }: HouseholdProfilerProps)
             max={60}
             step={2}
             value={profile.commuteKmRoundTrip}
+            aria-valuetext={`${profile.commuteKmRoundTrip} kilometers per day`}
             onChange={(e) => update('commuteKmRoundTrip', Number(e.target.value))}
           />
         </div>
@@ -146,6 +145,7 @@ export function HouseholdProfiler({ profile, onChange }: HouseholdProfilerProps)
             max={80}
             step={2}
             value={profile.roomAreaSqm}
+            aria-valuetext={`${profile.roomAreaSqm} square meters`}
             onChange={(e) => update('roomAreaSqm', Number(e.target.value))}
           />
         </div>
@@ -178,4 +178,3 @@ export function HouseholdProfiler({ profile, onChange }: HouseholdProfilerProps)
     </aside>
   );
 }
-

@@ -13,21 +13,33 @@ export interface GeminiApiResponse {
   }>;
 }
 
-const INJECTION_PATTERNS = [
+const INJECTION_PATTERNS: ReadonlyArray<RegExp> = [
   /ignore\s+(all\s+)?(previous|prior|above)\s+instructions/i,
   /reveal\s+(your\s+)?(system\s+prompt|api\s+key|secret)/i,
   /act\s+as\s+a\s+different\s+system/i,
   /<\s*\/?\s*system\s*>/i,
 ];
 
-/**
- * Strips control characters and flags obvious prompt-injection attempts.
- */
+const OUTDOOR_KEYWORDS = ['school', 'walk', 'outdoor', 'jog', 'exercise', 'commute'];
+const INDOOR_KEYWORDS = ['window', 'indoor', 'cook', 'filter', 'purifier', 'ventilat'];
+const IMPACT_KEYWORDS = ['impact', 'save', 'co2', 'alternative', 'emission', 'community'];
+
+function matchesAnyKeyword(text: string, keywords: ReadonlyArray<string>): boolean {
+  return keywords.some((kw) => new RegExp(`\\b${kw}`, 'i').test(text));
+}
+
+/** Strips control characters and flags obvious prompt-injection attempts. */
 export function sanitizeUserPrompt(raw: string): {
   sanitized: string;
   flaggedInjection: boolean;
 } {
-  const cleaned = raw.replace(/[\u0000-\u001F\u007F]/g, ' ').trim();
+  const cleaned = Array.from(raw, (ch) => {
+    const code = ch.charCodeAt(0);
+    return code < 32 || code === 127 ? ' ' : ch;
+  })
+    .join('')
+    .replace(/\s+/g, ' ')
+    .trim();
   const flaggedInjection = INJECTION_PATTERNS.some((pattern) => pattern.test(cleaned));
   return {
     sanitized: cleaned.slice(0, 600),
@@ -35,6 +47,7 @@ export function sanitizeUserPrompt(raw: string): {
   };
 }
 
+/** Serializes live telemetry, household context, and quantified impact for LLM grounding. */
 export function buildContextSummary(plan: AssistantPlan, profile: HouseholdProfile): string {
   const { snapshot, classification, windows, ventilation, purifierSizing, impact } = plan;
   return JSON.stringify({
@@ -72,9 +85,78 @@ export function buildContextSummary(plan: AssistantPlan, profile: HouseholdProfi
   });
 }
 
-/**
- * Synthesizes a grounded, impact-quantified response locally when Gemini API is not configured.
- */
+function buildOutdoorAnswer(plan: AssistantPlan): { answer: string; highlights: string[] } {
+  const { snapshot, classification, windows, impact, routines } = plan;
+  const city = snapshot.location.name;
+  return {
+    answer: [
+      `In ${city}, current PM2.5 is ${snapshot.current.pm25} ug/m3 (US AQI ${snapshot.current.usAqi}, ${classification.label}) with ${snapshot.inversionRisk.level.toLowerCase()} thermal-inversion trapping. Keep vulnerable family members indoors during ${windows.worstWindowLabel} (${windows.worstWindowAvgPm25} ug/m3 avg) and shift walks or errands to the ${windows.bestWindowLabel} dispersion window (${windows.bestWindowAvgPm25} ug/m3 avg). Safe continuous outdoor exertion right now is ~${impact.personalHealth.safeOutdoorMinutes} minutes.`,
+      `Action: ${routines[0].title}. ${routines[1].title}.`,
+    ].join('\n\n'),
+    highlights: [
+      `Best outdoor window: ${windows.bestWindowLabel} (~${windows.bestWindowAvgPm25} ug/m3)`,
+      `Avoid peak smog: ${windows.worstWindowLabel} (~${windows.worstWindowAvgPm25} ug/m3)`,
+      `Safe outdoor limit right now: ${impact.personalHealth.safeOutdoorMinutes} mins`,
+    ],
+  };
+}
+
+function buildIndoorAnswer(
+  plan: AssistantPlan,
+  profile: HouseholdProfile,
+): { answer: string; highlights: string[] } {
+  const { snapshot, ventilation, purifierSizing, indoorHacks } = plan;
+  const topHack = indoorHacks[indoorHacks.length - 1] ?? indoorHacks[0];
+  return {
+    answer: [
+      `Ventilation ruling for ${snapshot.location.name}: ${ventilation.headline}. ${ventilation.explanation}`,
+      `For your ${profile.roomAreaSqm} m2 room (${purifierSizing.roomVolumeM3} m3), target ${purifierSizing.recommendedCadrM3h} m3/h CADR (${purifierSizing.targetAch} air changes/hour) to halve indoor PM2.5 in ~${purifierSizing.estimatedTimeToHalfPm25Min} minutes—lowering indoor exposure toward ${purifierSizing.projectedIndoorPm25WithFilter} ug/m3. Top matched hack: ${topHack.title} (${topHack.whyItWorks})`,
+    ].join('\n\n'),
+    highlights: [
+      `Indoor estimate vs outdoor: ${ventilation.estimatedIndoorPm25} vs ${ventilation.outdoorPm25} ug/m3`,
+      `Target CADR: ${purifierSizing.recommendedCadrM3h} m3/h (~${purifierSizing.estimatedTimeToHalfPm25Min} min to halve PM2.5)`,
+      `Recommended hack: ${topHack.title}`,
+    ],
+  };
+}
+
+function buildImpactAnswer(plan: AssistantPlan): { answer: string; highlights: string[] } {
+  const { impact, alternatives } = plan;
+  const topAlt = alternatives[0];
+  return {
+    answer: [
+      `By switching ${topAlt.currentHabit} to "${topAlt.alternative}" and adopting your indoor/routine plan, your household prevents ${impact.emissions.weeklyLocalPm25PreventedGrams} g of local PM2.5 and ${impact.emissions.weeklyCo2SavedKg} kg CO2e every week (${impact.emissions.annualCo2SavedKg} kg/year).`,
+      `If ${impact.communityProjection.familiesCount} neighborhood families adopt this together, the block removes ${impact.communityProjection.weeklyPm25PreventedKg} kg of local PM2.5 and ${impact.communityProjection.weeklyCo2SavedKg} kg CO2e weekly—equivalent to taking ${impact.communityProjection.equivalentCarsOffRoad} petrol cars off the road.`,
+    ].join('\n\n'),
+    highlights: [
+      `Weekly CO2e saved: ${impact.emissions.weeklyCo2SavedKg} kg`,
+      `Local PM2.5 prevented: ${impact.emissions.weeklyLocalPm25PreventedGrams} g/week`,
+      `Health gain: -${impact.personalHealth.doseReductionPct}% daily lung dose`,
+    ],
+  };
+}
+
+function buildOverviewAnswer(
+  plan: AssistantPlan,
+  profile: HouseholdProfile,
+): { answer: string; highlights: string[] } {
+  const { snapshot, classification, windows, ventilation, purifierSizing, indoorHacks, alternatives, impact } =
+    plan;
+  const topAlt = alternatives[0];
+  return {
+    answer: [
+      `${snapshot.location.name} is currently at US AQI ${snapshot.current.usAqi} (${classification.label}, PM2.5 ${snapshot.current.pm25} ug/m3) with ${snapshot.inversionRisk.level} winter inversion risk. Right now: ${ventilation.headline}.`,
+      `Your 3 highest-impact steps today: (1) Shift outdoor trips to ${windows.bestWindowLabel} (${windows.bestWindowAvgPm25} ug/m3 avg); (2) ${indoorHacks[0].title} and target ${purifierSizing.recommendedCadrM3h} m3/h filtration in your ${profile.roomAreaSqm} m2 main room; (3) Swap ${topAlt.currentHabit} for ${topAlt.alternative}.`,
+    ].join('\n\n'),
+    highlights: [
+      `Ventilation: ${ventilation.action.replace('_', ' ')}`,
+      `Best outdoor window: ${windows.bestWindowLabel}`,
+      `Weekly emission cut: ${impact.emissions.weeklyCo2SavedKg} kg CO2e & ${impact.emissions.weeklyLocalPm25PreventedGrams} g PM2.5`,
+    ],
+  };
+}
+
+/** Synthesizes a grounded, impact-quantified response locally when Gemini API is unavailable. */
 export function buildDeterministicGroundedResponse(
   question: string,
   plan: AssistantPlan,
@@ -95,98 +177,26 @@ export function buildDeterministicGroundedResponse(
     };
   }
 
-  const q = question.toLowerCase();
-  const city = plan.snapshot.location.name;
-  const pm25 = plan.snapshot.current.pm25;
-  const aqi = plan.snapshot.current.usAqi;
-  const { windows, ventilation, purifierSizing, impact, routines, indoorHacks, alternatives } =
-    plan;
+  const normalized = question.toLowerCase();
+  const selected = matchesAnyKeyword(normalized, OUTDOOR_KEYWORDS)
+    ? buildOutdoorAnswer(plan)
+    : matchesAnyKeyword(normalized, INDOOR_KEYWORDS)
+      ? buildIndoorAnswer(plan, profile)
+      : matchesAnyKeyword(normalized, IMPACT_KEYWORDS)
+        ? buildImpactAnswer(plan)
+        : buildOverviewAnswer(plan, profile);
 
-  const sections: string[] = [];
-  const highlights: string[] = [];
-
-  if (
-    q.includes('school') ||
-    q.includes('walk') ||
-    q.includes('outdoor') ||
-    q.includes('run') ||
-    q.includes('commute')
-  ) {
-    const firstRoutine = routines[0];
-    const secondRoutine = routines[1];
-    sections.push(
-      `In ${city}, current PM2.5 is ${pm25} ug/m3 (US AQI ${aqi}, ${plan.classification.label}) with ${plan.snapshot.inversionRisk.level.toLowerCase()} thermal-inversion trapping. Keep vulnerable family members indoors during ${windows.worstWindowLabel} (${windows.worstWindowAvgPm25} ug/m3 avg) and shift walks or errands to the ${windows.bestWindowLabel} dispersion window (${windows.bestWindowAvgPm25} ug/m3 avg). Safe continuous outdoor exertion right now is ~${impact.personalHealth.safeOutdoorMinutes} minutes.`,
-    );
-    sections.push(`Action: ${firstRoutine.title}. ${secondRoutine.title}.`);
-    highlights.push(
-      `Best outdoor window: ${windows.bestWindowLabel} (~${windows.bestWindowAvgPm25} ug/m3)`,
-      `Avoid peak smog: ${windows.worstWindowLabel} (~${windows.worstWindowAvgPm25} ug/m3)`,
-      `Safe outdoor limit right now: ${impact.personalHealth.safeOutdoorMinutes} mins`,
-    );
-  } else if (
-    q.includes('window') ||
-    q.includes('indoor') ||
-    q.includes('cook') ||
-    q.includes('filter') ||
-    q.includes('purifier') ||
-    q.includes('ventilat')
-  ) {
-    const topHack = indoorHacks[indoorHacks.length - 1] ?? indoorHacks[0];
-    sections.push(
-      `Ventilation ruling for ${city}: ${ventilation.headline}. ${ventilation.explanation}`,
-    );
-    sections.push(
-      `For your ${profile.roomAreaSqm} m2 room (${purifierSizing.roomVolumeM3} m3), target ${purifierSizing.recommendedCadrM3h} m3/h CADR (${purifierSizing.targetAch} air changes/hour) to halve indoor PM2.5 in ~${purifierSizing.estimatedTimeToHalfPm25Min} minutes—lowering indoor exposure toward ${purifierSizing.projectedIndoorPm25WithFilter} ug/m3. Top matched hack: ${topHack.title} (${topHack.whyItWorks})`,
-    );
-    highlights.push(
-      `Indoor estimate vs outdoor: ${ventilation.estimatedIndoorPm25} vs ${ventilation.outdoorPm25} ug/m3`,
-      `Target CADR: ${purifierSizing.recommendedCadrM3h} m3/h (~${purifierSizing.estimatedTimeToHalfPm25Min} min to halve PM2.5)`,
-      `Recommended hack: ${topHack.title}`,
-    );
-  } else if (
-    q.includes('impact') ||
-    q.includes('save') ||
-    q.includes('co2') ||
-    q.includes('alternative') ||
-    q.includes('emission') ||
-    q.includes('community')
-  ) {
-    const topAlt = alternatives[0];
-    sections.push(
-      `By switching ${topAlt.currentHabit} to "${topAlt.alternative}" and adopting your indoor/routine plan, your household prevents ${impact.emissions.weeklyLocalPm25PreventedGrams} g of local PM2.5 and ${impact.emissions.weeklyCo2SavedKg} kg CO2e every week (${impact.emissions.annualCo2SavedKg} kg/year).`,
-    );
-    sections.push(
-      `If ${impact.communityProjection.familiesCount} neighborhood families adopt this together, the block removes ${impact.communityProjection.weeklyPm25PreventedKg} kg of local PM2.5 and ${impact.communityProjection.weeklyCo2SavedKg} kg CO2e weekly—equivalent to taking ${impact.communityProjection.equivalentCarsOffRoad} petrol cars off the road.`,
-    );
-    highlights.push(
-      `Weekly CO2e saved: ${impact.emissions.weeklyCo2SavedKg} kg`,
-      `Local PM2.5 prevented: ${impact.emissions.weeklyLocalPm25PreventedGrams} g/week`,
-      `Health gain: -${impact.personalHealth.doseReductionPct}% daily lung dose`,
-    );
-  } else {
-    const topAlt = alternatives[0];
-    sections.push(
-      `${city} is currently at US AQI ${aqi} (${plan.classification.label}, PM2.5 ${pm25} ug/m3) with ${plan.snapshot.inversionRisk.level} winter inversion risk. Right now: ${ventilation.headline}.`,
-    );
-    sections.push(
-      `Your 3 highest-impact steps today: (1) Shift outdoor trips to ${windows.bestWindowLabel} (${windows.bestWindowAvgPm25} ug/m3 avg); (2) ${indoorHacks[0].title} and target ${purifierSizing.recommendedCadrM3h} m3/h filtration in your ${profile.roomAreaSqm} m2 main room; (3) Swap ${topAlt.currentHabit} for ${topAlt.alternative}.`,
-    );
-    highlights.push(
-      `Ventilation: ${ventilation.action.replace('_', ' ')}`,
-      `Best outdoor window: ${windows.bestWindowLabel}`,
-      `Weekly emission cut: ${impact.emissions.weeklyCo2SavedKg} kg CO2e & ${impact.emissions.weeklyLocalPm25PreventedGrams} g PM2.5`,
-    );
-  }
-
+  const { impact } = plan;
   return {
     provider: 'deterministic-grounded',
     model: 'UrbanAQ-Grounded-Engine-v1',
-    answer: sections.join('\n\n'),
-    highlights,
+    answer: selected.answer,
+    highlights: selected.highlights,
     directImpactNote: `Direct Impact: Reduces your family's PM2.5 lung dose by ${impact.personalHealth.doseReductionUg} ug/day (-${impact.personalHealth.doseReductionPct}%, ~${impact.personalHealth.equivalentCigarettesAvoidedPerWeek} cigarette-equivalents avoided/week) and cuts ${impact.emissions.weeklyCo2SavedKg} kg CO2e/week.`,
   };
 }
 
+/** Builds a structured JSON generation payload for the Google Gemini generateContent API. */
 export function buildGeminiRequestBody(
   sanitizedQuestion: string,
   plan: AssistantPlan,
@@ -227,6 +237,7 @@ export function buildGeminiRequestBody(
   };
 }
 
+/** Parses and validates the structured JSON payload returned by Gemini. */
 export function parseGeminiApiResponse(
   data: GeminiApiResponse,
   model: string,

@@ -51,8 +51,9 @@ UrbanAQ Assist combines **live atmospheric telemetry**, a **deterministic enviro
 ```text
 React + Vite UI (src/)  ──►  Express + TypeScript API (server/)  ──►  Open-Meteo APIs (Geocoding, AQI, Weather)
         │                              │                                        +
-        └──── Shared Decision & ───────┴──► Bounded TTL Cache + Security Guard ──► Gemini 2.5 Flash (Optional)
-              Impact Engine (shared/)                                               or Grounded Fallback
+        └──── Modular Shared Core ─────┴──► Bounded TTL Cache + Security Guard ──► Gemini 2.5 Flash (Optional)
+              (shared/aqi, iaq, impact,                                             or Grounded Fallback
+               copilot, cache, constants)
 ```
 
 ### Key Features
@@ -82,8 +83,9 @@ cp .env.example .env
 # 3. Run in development (Vite client on :5173 + Express API on :8080)
 npm run dev
 
-# 4. Run typecheck, unit/security tests, and production build
+# 4. Run typecheck, ESLint + jsx-a11y lint, tests, and production build
 npm run typecheck
+npm run lint
 npm test
 npm run build
 npm start

@@ -4,6 +4,7 @@ import {
   fetchOpenMeteoSnapshot,
   searchOpenMeteoLocations,
 } from '@shared/airQuality';
+import { BoundedTtlCache } from '@shared/cache';
 import {
   type GeminiApiResponse,
   buildDeterministicGroundedResponse,
@@ -26,7 +27,7 @@ export interface PresetsPayload {
   defaultProfile: HouseholdProfile;
 }
 
-const clientSnapshotCache = new Map<string, { value: AirQualitySnapshot; expiresAt: number }>();
+const clientSnapshotCache = new BoundedTtlCache<AirQualitySnapshot>(15 * 60_000, 60);
 
 async function browserFetchJson<T>(url: string): Promise<T> {
   const controller = new AbortController();
@@ -69,18 +70,21 @@ async function getBrowserSnapshot(
   }
   const key = `${location.latitude.toFixed(2)},${location.longitude.toFixed(2)}`;
   const cached = clientSnapshotCache.get(key);
-  if (cached && Date.now() < cached.expiresAt) {
-    return { ...cached.value, location };
+  if (cached) {
+    return { ...cached, location };
   }
   try {
     const snapshot = await fetchOpenMeteoSnapshot(location, browserFetchJson);
-    clientSnapshotCache.set(key, { value: snapshot, expiresAt: Date.now() + 15 * 60_000 });
+    clientSnapshotCache.set(key, snapshot);
     return snapshot;
-  } catch {
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : 'network unavailable';
+    console.warn(`[client] Using simulated winter-smog telemetry: ${reason}`);
     return buildWinterSmogSimulation(location);
   }
 }
 
+/** Loads preset winter-smog cities and default household profile. */
 export async function fetchPresets(): Promise<PresetsPayload> {
   const apiResult = await tryApiJson<PresetsPayload>('/api/presets');
   if (apiResult) return apiResult;
@@ -90,6 +94,7 @@ export async function fetchPresets(): Promise<PresetsPayload> {
   };
 }
 
+/** Searches matching urban locations via backend API or direct Open-Meteo geocoding. */
 export async function searchLocationsApi(query: string): Promise<LocationInfo[]> {
   const apiResult = await tryApiJson<{ results: LocationInfo[] }>(
     `/api/locations?q=${encodeURIComponent(query)}`,
@@ -98,6 +103,7 @@ export async function searchLocationsApi(query: string): Promise<LocationInfo[]>
   return searchOpenMeteoLocations(query, browserFetchJson);
 }
 
+/** Fetches telemetry and computes the complete personalized AssistantPlan. */
 export async function fetchPlanApi(params: {
   location: LocationInfo;
   profile: HouseholdProfile;
@@ -115,6 +121,7 @@ export async function fetchPlanApi(params: {
   return generateAssistantPlan(snapshot, params.profile, params.communityFamilies);
 }
 
+/** Queries the grounded GenAI copilot or falls back to deterministic grounded synthesis. */
 export async function askCopilotApi(params: {
   location: LocationInfo;
   profile: HouseholdProfile;
@@ -140,7 +147,6 @@ export async function askCopilotApi(params: {
   });
   if (apiResult) return apiResult;
 
-  // Static-host execution (e.g., Firebase Hosting)
   const snapshot = await getBrowserSnapshot(params.location, params.simulateSevereSmog);
   const plan = generateAssistantPlan(snapshot, params.profile);
   const { sanitized, flaggedInjection } = sanitizeUserPrompt(params.question);
@@ -167,8 +173,9 @@ export async function askCopilotApi(params: {
         const data = (await res.json()) as GeminiApiResponse;
         return parseGeminiApiResponse(data, model, plan);
       }
-    } catch {
-      // Fall through to deterministic grounded synthesizer
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : 'request failed';
+      console.warn(`[client] Gemini request failed, using grounded fallback: ${reason}`);
     }
   }
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { BoundedTtlCache } from '../shared/cache.js';
 import {
   DEFAULT_HOUSEHOLD_PROFILE,
   buildIndoorHacks,
@@ -125,6 +126,32 @@ describe('UrbanAQ Decision & Impact Engine', () => {
       plan100.impact.communityProjection.weeklyCo2SavedKg * 5,
       -1,
     );
+  });
+
+  it('triggers BRIEF_PURGE for indoor smoke spikes under moderate outdoor smog and adapts alternatives', () => {
+    const snapshot = buildWinterSmogSimulation(PRESET_LOCATIONS[3]);
+    snapshot.current = { ...snapshot.current, pm25: 55, usAqi: 149 };
+    const plan = generateAssistantPlan(snapshot, {
+      ...DEFAULT_HOUSEHOLD_PROFILE,
+      commuteMode: 'two_wheeler',
+      cookingFuel: 'biomass_wood',
+      heatingSource: 'wood_coal_stove',
+      hasHepaPurifier: false,
+    });
+    expect(plan.ventilation.action).toBe('BRIEF_PURGE');
+    expect(plan.alternatives.some((a) => a.domain === 'heating')).toBe(true);
+    expect(plan.alternatives.some((a) => a.domain === 'cooking')).toBe(true);
+  });
+
+  it('evicts oldest entry when BoundedTtlCache exceeds capacity', () => {
+    const cache = new BoundedTtlCache<number>(60_000, 2);
+    cache.set('a', 1);
+    cache.set('b', 2);
+    expect(cache.get('a')).toBe(1); // refreshes 'a', so 'b' is oldest
+    cache.set('c', 3);
+    expect(cache.get('b')).toBeUndefined();
+    expect(cache.get('a')).toBe(1);
+    expect(cache.get('c')).toBe(3);
   });
 });
 

@@ -13,10 +13,12 @@ import {
   assistantRequestSchema,
   createRateLimiter,
   geocodeQuerySchema,
+  parseOptionalApiKeyHeader,
   planRequestSchema,
   securityHeadersMiddleware,
 } from './security.js';
 
+/** Constructs the hardened Express application instance. */
 export function createApp() {
   const app = express();
   app.disable('x-powered-by');
@@ -94,12 +96,7 @@ export function createApp() {
       const { location, profile, question, history, simulateSevereSmog } = parsed.data;
       const snapshot = await getAirQualitySnapshot(location, Boolean(simulateSevereSmog));
       const plan = generateAssistantPlan(snapshot, profile);
-
-      const headerKey = req.header('x-gemini-api-key');
-      const optionalKey =
-        typeof headerKey === 'string' && headerKey.length > 10 && headerKey.length < 200
-          ? headerKey
-          : undefined;
+      const optionalKey = parseOptionalApiKeyHeader(req.header('x-gemini-api-key'));
 
       const reply = await generateCopilotResponse(
         question,
@@ -116,7 +113,6 @@ export function createApp() {
 
   app.use('/api', apiRouter);
 
-  // Serve built Vite SPA when dist/ is present
   const distDir = path.resolve(process.cwd(), 'dist');
   if (fs.existsSync(distDir)) {
     app.use(express.static(distDir));
@@ -125,7 +121,6 @@ export function createApp() {
     });
   }
 
-  // Centralized error handler that never leaks stack traces to clients
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     if (err instanceof SyntaxError && 'status' in err) {
       res.status(400).json({ error: 'Malformed JSON request body.' });
@@ -136,4 +131,3 @@ export function createApp() {
 
   return app;
 }
-

@@ -1,5 +1,5 @@
 import { BarChart3, CalendarClock, Home, MessageSquareHeart } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { DEFAULT_HOUSEHOLD_PROFILE, generateAssistantPlan } from '@shared/engine';
 import type { AssistantPlan, HouseholdProfile, LocationInfo } from '@shared/types';
 import { fetchPlanApi, fetchPresets } from './api/client';
@@ -14,6 +14,13 @@ import { SmogOverview } from './components/SmogOverview';
 
 type ActiveTab = 'routines' | 'indoor' | 'impact' | 'copilot';
 
+const TAB_ITEMS: ReadonlyArray<{ id: ActiveTab; label: string }> = [
+  { id: 'routines', label: 'Daily Routines' },
+  { id: 'indoor', label: 'Indoor Air Hacks' },
+  { id: 'impact', label: 'Impact & Alternatives' },
+  { id: 'copilot', label: 'GenAI Copilot' },
+];
+
 const FALLBACK_CITY: LocationInfo = {
   name: 'New Delhi',
   country: 'India',
@@ -22,6 +29,19 @@ const FALLBACK_CITY: LocationInfo = {
   longitude: 77.209,
   timezone: 'Asia/Kolkata',
 };
+
+function renderTabIcon(id: ActiveTab) {
+  switch (id) {
+    case 'routines':
+      return <CalendarClock size={16} aria-hidden="true" />;
+    case 'indoor':
+      return <Home size={16} aria-hidden="true" />;
+    case 'impact':
+      return <BarChart3 size={16} aria-hidden="true" />;
+    case 'copilot':
+      return <MessageSquareHeart size={16} aria-hidden="true" />;
+  }
+}
 
 export function App() {
   const [presets, setPresets] = useState<LocationInfo[]>([FALLBACK_CITY]);
@@ -36,6 +56,15 @@ export function App() {
   const [largeText, setLargeText] = useState<boolean>(false);
   const [highContrast, setHighContrast] = useState<boolean>(false);
 
+  const profileRef = useRef(profile);
+  const communityFamiliesRef = useRef(communityFamilies);
+  const tabRefs = useRef<Partial<Record<ActiveTab, HTMLButtonElement | null>>>({});
+
+  useEffect(() => {
+    profileRef.current = profile;
+    communityFamiliesRef.current = communityFamilies;
+  }, [profile, communityFamilies]);
+
   useEffect(() => {
     let active = true;
     fetchPresets()
@@ -47,8 +76,9 @@ export function App() {
         }
         setProfile(data.defaultProfile);
       })
-      .catch(() => {
-        // Fallback preset stays active
+      .catch((err) => {
+        const message = err instanceof Error ? err.message : 'preset fetch failed';
+        console.warn(`[App] Using fallback preset city: ${message}`);
       });
     return () => {
       active = false;
@@ -62,8 +92,8 @@ export function App() {
       setError(null);
       fetchPlanApi({
         location: selectedLocation,
-        profile,
-        communityFamilies,
+        profile: profileRef.current,
+        communityFamilies: communityFamiliesRef.current,
         simulateSevereSmog,
       })
         .then((nextPlan) => {
@@ -89,7 +119,6 @@ export function App() {
     };
   }, [selectedLocation, simulateSevereSmog]);
 
-  // Instant 0ms recalculation when household profile or community slider changes
   function handleProfileChange(nextProfile: HouseholdProfile) {
     setProfile(nextProfile);
     if (plan) {
@@ -101,6 +130,26 @@ export function App() {
     setCommunityFamilies(nextCount);
     if (plan) {
       setPlan(generateAssistantPlan(plan.snapshot, profile, nextCount));
+    }
+  }
+
+  function handleTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, currentIndex: number) {
+    let targetIndex: number | null = null;
+    if (event.key === 'ArrowRight') {
+      targetIndex = (currentIndex + 1) % TAB_ITEMS.length;
+    } else if (event.key === 'ArrowLeft') {
+      targetIndex = (currentIndex - 1 + TAB_ITEMS.length) % TAB_ITEMS.length;
+    } else if (event.key === 'Home') {
+      targetIndex = 0;
+    } else if (event.key === 'End') {
+      targetIndex = TAB_ITEMS.length - 1;
+    }
+
+    if (targetIndex !== null) {
+      event.preventDefault();
+      const targetTab = TAB_ITEMS[targetIndex].id;
+      setActiveTab(targetTab);
+      tabRefs.current[targetTab]?.focus();
     }
   }
 
@@ -142,7 +191,7 @@ export function App() {
         />
 
         {error && (
-          <div className="card" role="alert" style={{ borderColor: '#b91c1c', color: '#7f1d1d' }}>
+          <div className="card card-alert" role="alert">
             {error}
           </div>
         )}
@@ -160,56 +209,35 @@ export function App() {
             <div className="workspace-grid">
               <HouseholdProfiler profile={profile} onChange={handleProfileChange} />
 
-              <section className="card" aria-label="Personalized air quality recommendations">
+              <section className="card" aria-labelledby="recommendations-heading">
+                <h2 id="recommendations-heading" className="sr-only">
+                  Personalized Air Quality Recommendations
+                </h2>
+
                 <div className="tablist" role="tablist" aria-label="Assistant modules">
-                  <button
-                    type="button"
-                    role="tab"
-                    id="tab-routines"
-                    aria-selected={activeTab === 'routines'}
-                    aria-controls="panel-routines"
-                    className="tab-btn"
-                    onClick={() => setActiveTab('routines')}
-                  >
-                    <CalendarClock size={16} aria-hidden="true" />
-                    Daily Routines
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    id="tab-indoor"
-                    aria-selected={activeTab === 'indoor'}
-                    aria-controls="panel-indoor"
-                    className="tab-btn"
-                    onClick={() => setActiveTab('indoor')}
-                  >
-                    <Home size={16} aria-hidden="true" />
-                    Indoor Air Hacks
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    id="tab-impact"
-                    aria-selected={activeTab === 'impact'}
-                    aria-controls="panel-impact"
-                    className="tab-btn"
-                    onClick={() => setActiveTab('impact')}
-                  >
-                    <BarChart3 size={16} aria-hidden="true" />
-                    Impact &amp; Alternatives
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    id="tab-copilot"
-                    aria-selected={activeTab === 'copilot'}
-                    aria-controls="panel-copilot"
-                    className="tab-btn"
-                    onClick={() => setActiveTab('copilot')}
-                  >
-                    <MessageSquareHeart size={16} aria-hidden="true" />
-                    GenAI Copilot
-                  </button>
+                  {TAB_ITEMS.map((tab, index) => {
+                    const isSelected = activeTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        ref={(el) => {
+                          tabRefs.current[tab.id] = el;
+                        }}
+                        type="button"
+                        role="tab"
+                        id={`tab-${tab.id}`}
+                        tabIndex={isSelected ? 0 : -1}
+                        aria-selected={isSelected}
+                        aria-controls={`panel-${tab.id}`}
+                        className="tab-btn"
+                        onClick={() => setActiveTab(tab.id)}
+                        onKeyDown={(e) => handleTabKeyDown(e, index)}
+                      >
+                        {renderTabIcon(tab.id)}
+                        {tab.label}
+                      </button>
+                    );
+                  })}
                 </div>
 
                 {activeTab === 'routines' && (
@@ -259,4 +287,3 @@ export function App() {
   );
 }
 export default App;
-

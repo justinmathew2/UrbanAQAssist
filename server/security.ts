@@ -2,6 +2,8 @@ import type { NextFunction, Request, Response } from 'express';
 import { z } from 'zod';
 import { SERVER_CONFIG } from './config.js';
 
+export { sanitizeUserPrompt } from '../shared/copilot.js';
+
 export const locationSchema = z.object({
   name: z.string().trim().min(1).max(80),
   country: z.string().trim().min(1).max(80),
@@ -70,11 +72,16 @@ export const geocodeQuerySchema = z.object({
     .regex(/^[\p{L}\p{N}\s,.-]+$/u, 'Query contains unsupported characters'),
 });
 
-export { sanitizeUserPrompt } from '../shared/copilot.js';
+const GEMINI_KEY_PATTERN = /^[A-Za-z0-9_-]{20,120}$/;
 
-/**
- * Validates outbound URLs against an explicit host allowlist (SSRF protection).
- */
+/** Validates an optional per-session Gemini API key header without logging or storing it. */
+export function parseOptionalApiKeyHeader(rawHeader: string | undefined): string | undefined {
+  if (!rawHeader) return undefined;
+  const trimmed = rawHeader.trim();
+  return GEMINI_KEY_PATTERN.test(trimmed) ? trimmed : undefined;
+}
+
+/** Validates outbound URLs against an explicit HTTPS host allowlist (SSRF protection). */
 export function assertAllowedOutboundUrl(rawUrl: string): URL {
   const parsed = new URL(rawUrl);
   if (parsed.protocol !== 'https:') {
@@ -86,9 +93,7 @@ export function assertAllowedOutboundUrl(rawUrl: string): URL {
   return parsed;
 }
 
-/**
- * Applies defensive HTTP security headers to every response.
- */
+/** Applies strict defensive HTTP security headers to every response. */
 export function securityHeadersMiddleware(
   _req: Request,
   res: Response,
@@ -98,9 +103,12 @@ export function securityHeadersMiddleware(
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self)');
+  res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+    "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
   );
   next();
 }
@@ -110,12 +118,10 @@ interface RateBucket {
   resetAt: number;
 }
 
-/**
- * Creates a bounded sliding-window rate limiter per client IP.
- */
+/** Creates a bounded sliding-window rate limiter per client IP. */
 export function createRateLimiter(
-  windowMs = SERVER_CONFIG.rateLimitWindowMs,
-  maxRequests = SERVER_CONFIG.rateLimitMaxRequests,
+  windowMs: number = SERVER_CONFIG.rateLimitWindowMs,
+  maxRequests: number = SERVER_CONFIG.rateLimitMaxRequests,
 ) {
   const buckets = new Map<string, RateBucket>();
 
@@ -144,4 +150,3 @@ export function createRateLimiter(
     next();
   };
 }
-
