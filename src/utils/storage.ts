@@ -25,3 +25,4 @@ export function saveStoredValue<T>(key: string, value: T): void {
     console.warn(`[storage] Unable to write "${key}": ${reason}`);
   }
 }
+
