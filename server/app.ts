@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import express, { type NextFunction, type Request, type Response } from 'express';
+import express, { type Express, type NextFunction, type Request, type Response, type Router } from 'express';
 import { DEFAULT_HOUSEHOLD_PROFILE, generateAssistantPlan } from '../shared/engine.js';
 import {
   PRESET_LOCATIONS,
@@ -18,18 +18,74 @@ import {
   securityHeadersMiddleware,
 } from './security.js';
 
-/** Constructs the hardened Express application instance. */
-export function createApp() {
-  const app = express();
-  app.disable('x-powered-by');
-  app.set('trust proxy', 1);
+async function handleLocationsRoute(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const parsed = geocodeQuerySchema.safeParse({ q: req.query.q });
+    if (!parsed.success) {
+      res.status(400).json({
+        error: 'Invalid search query. Provide 2–80 alphanumeric characters.',
+      });
+      return;
+    }
+    res.json({ results: await searchLocations(parsed.data.q) });
+  } catch (err) {
+    next(err);
+  }
+}
 
-  app.use(securityHeadersMiddleware);
-  app.use(express.json({ limit: SERVER_CONFIG.maxJsonBodyBytes }));
+async function handlePlanRoute(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const parsed = planRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: 'Invalid plan request payload.',
+        details: parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`),
+      });
+      return;
+    }
+    const { location, profile, communityFamilies, simulateSevereSmog } = parsed.data;
+    const snapshot = await getAirQualitySnapshot(location, Boolean(simulateSevereSmog));
+    res.json(generateAssistantPlan(snapshot, profile, communityFamilies ?? 250));
+  } catch (err) {
+    next(err);
+  }
+}
 
-  const apiRouter = express.Router();
-  apiRouter.use(createRateLimiter());
+async function handleAssistantRoute(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const parsed = assistantRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: 'Invalid assistant request payload.',
+        details: parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`),
+      });
+      return;
+    }
+    const { location, profile, question, history, simulateSevereSmog } = parsed.data;
+    const snapshot = await getAirQualitySnapshot(location, Boolean(simulateSevereSmog));
+    const plan = generateAssistantPlan(snapshot, profile);
+    const optionalKey = parseOptionalApiKeyHeader(req.header('x-gemini-api-key'));
+    res.json(
+      await generateCopilotResponse(question, plan, profile, history ?? [], optionalKey),
+    );
+  } catch (err) {
+    next(err);
+  }
+}
 
+function registerApiRoutes(apiRouter: Router): void {
   apiRouter.get('/health', (_req: Request, res: Response) => {
     res.json({
       status: 'ok',
@@ -46,73 +102,12 @@ export function createApp() {
     });
   });
 
-  apiRouter.get('/locations', async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      const parsed = geocodeQuerySchema.safeParse({ q: req.query.q });
-      if (!parsed.success) {
-        res.status(400).json({
-          error: 'Invalid search query. Provide 2–80 alphanumeric characters.',
-        });
-        return;
-      }
-      const results = await searchLocations(parsed.data.q);
-      res.json({ results });
-    } catch (err) {
-      next(err);
-    }
-  });
+  apiRouter.get('/locations', handleLocationsRoute);
+  apiRouter.post('/plan', handlePlanRoute);
+  apiRouter.post('/assistant', handleAssistantRoute);
+}
 
-  apiRouter.post('/plan', async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      const parsed = planRequestSchema.safeParse(req.body);
-      if (!parsed.success) {
-        res.status(400).json({
-          error: 'Invalid plan request payload.',
-          details: parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`),
-        });
-        return;
-      }
-
-      const { location, profile, communityFamilies, simulateSevereSmog } = parsed.data;
-      const snapshot = await getAirQualitySnapshot(location, Boolean(simulateSevereSmog));
-      const plan = generateAssistantPlan(snapshot, profile, communityFamilies ?? 250);
-      res.json(plan);
-    } catch (err) {
-      next(err);
-    }
-  });
-
-  apiRouter.post('/assistant', async (req: Request, res: Response, next: NextFunction) => {
-    try {
-      const parsed = assistantRequestSchema.safeParse(req.body);
-      if (!parsed.success) {
-        res.status(400).json({
-          error: 'Invalid assistant request payload.',
-          details: parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`),
-        });
-        return;
-      }
-
-      const { location, profile, question, history, simulateSevereSmog } = parsed.data;
-      const snapshot = await getAirQualitySnapshot(location, Boolean(simulateSevereSmog));
-      const plan = generateAssistantPlan(snapshot, profile);
-      const optionalKey = parseOptionalApiKeyHeader(req.header('x-gemini-api-key'));
-
-      const reply = await generateCopilotResponse(
-        question,
-        plan,
-        profile,
-        history ?? [],
-        optionalKey,
-      );
-      res.json(reply);
-    } catch (err) {
-      next(err);
-    }
-  });
-
-  app.use('/api', apiRouter);
-
+function registerStaticAndErrorHandlers(app: Express): void {
   const distDir = path.resolve(process.cwd(), 'dist');
   if (fs.existsSync(distDir)) {
     app.use(express.static(distDir));
@@ -128,6 +123,22 @@ export function createApp() {
     }
     res.status(500).json({ error: 'An unexpected server error occurred.' });
   });
+}
 
+/** Constructs the hardened Express application instance. */
+export function createApp(): Express {
+  const app = express();
+  app.disable('x-powered-by');
+  app.set('trust proxy', 1);
+
+  app.use(securityHeadersMiddleware);
+  app.use(express.json({ limit: SERVER_CONFIG.maxJsonBodyBytes }));
+
+  const apiRouter = express.Router();
+  apiRouter.use(createRateLimiter());
+  registerApiRoutes(apiRouter);
+  app.use('/api', apiRouter);
+
+  registerStaticAndErrorHandlers(app);
   return app;
 }

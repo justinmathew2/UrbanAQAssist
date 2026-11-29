@@ -27,6 +27,7 @@ export interface PresetsPayload {
   defaultProfile: HouseholdProfile;
 }
 
+const IS_STATIC_DEPLOY = import.meta.env.VITE_STATIC_MODE === 'true';
 const clientSnapshotCache = new BoundedTtlCache<AirQualitySnapshot>(15 * 60_000, 60);
 
 async function browserFetchJson<T>(url: string): Promise<T> {
@@ -42,6 +43,9 @@ async function browserFetchJson<T>(url: string): Promise<T> {
 }
 
 async function tryApiJson<T>(url: string, init?: RequestInit): Promise<T | null> {
+  if (IS_STATIC_DEPLOY) {
+    return null;
+  }
   try {
     const res = await fetch(url, init);
     const contentType = res.headers.get('content-type') || '';
@@ -154,30 +158,43 @@ export async function askCopilotApi(params: {
     return buildDeterministicGroundedResponse(sanitized, plan, params.profile, true);
   }
 
-  const apiKey = params.optionalApiKey?.trim();
-  if (apiKey) {
-    try {
-      const model = 'gemini-2.5-flash';
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': apiKey,
-        },
-        body: JSON.stringify(
-          buildGeminiRequestBody(sanitized, plan, params.profile, params.history),
-        ),
-      });
-      if (res.ok) {
-        const data = (await res.json()) as GeminiApiResponse;
-        return parseGeminiApiResponse(data, model, plan);
-      }
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : 'request failed';
-      console.warn(`[client] Gemini request failed, using grounded fallback: ${reason}`);
-    }
-  }
+  return requestClientGeminiOrFallback(
+    sanitized,
+    plan,
+    params.profile,
+    params.history,
+    params.optionalApiKey?.trim(),
+  );
+}
 
-  return buildDeterministicGroundedResponse(sanitized, plan, params.profile, false);
+async function requestClientGeminiOrFallback(
+  sanitized: string,
+  plan: AssistantPlan,
+  profile: HouseholdProfile,
+  history: ChatMessage[],
+  apiKey?: string,
+): Promise<CopilotResponse> {
+  if (!apiKey) {
+    return buildDeterministicGroundedResponse(sanitized, plan, profile, false);
+  }
+  try {
+    const model = 'gemini-2.5-flash';
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+      },
+      body: JSON.stringify(buildGeminiRequestBody(sanitized, plan, profile, history)),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as GeminiApiResponse;
+      return parseGeminiApiResponse(data, model, plan);
+    }
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : 'request failed';
+    console.warn(`[client] Gemini request failed, using grounded fallback: ${reason}`);
+  }
+  return buildDeterministicGroundedResponse(sanitized, plan, profile, false);
 }

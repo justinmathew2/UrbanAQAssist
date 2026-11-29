@@ -1,4 +1,5 @@
-import { Leaf, TrendingDown } from 'lucide-react';
+import { Check, Leaf, Share2, TrendingDown } from 'lucide-react';
+import { useState } from 'react';
 import type { AssistantPlan } from '@shared/types';
 
 interface ImpactSimulatorProps {
@@ -12,6 +13,7 @@ export function ImpactSimulator({
   communityFamilies,
   onCommunityFamiliesChange,
 }: ImpactSimulatorProps) {
+  const [copiedAlert, setCopiedAlert] = useState(false);
   const { personalHealth, emissions, communityProjection } = plan.impact;
   const optimizedPctOfBaseline =
     personalHealth.baselineDailyDoseUg > 0
@@ -26,6 +28,28 @@ export function ImpactSimulator({
           ),
         )
       : 100;
+
+  async function handleCopyCommunityAlert() {
+    const { snapshot, windows, ventilation } = plan;
+    const summary = [
+      `UrbanAQ Neighborhood Smog Alert (${snapshot.location.name}):`,
+      `US AQI ${snapshot.current.usAqi} (${plan.classification.label}), PM2.5 ${snapshot.current.pm25} ug/m3.`,
+      `Best outdoor window: ${windows.bestWindowLabel} (${windows.bestWindowAvgPm25} ug/m3).`,
+      `Indoor guidance: ${ventilation.headline}.`,
+      `If ${communityProjection.familiesCount} families adopt low-emission swaps, we prevent ${communityProjection.weeklyPm25PreventedKg} kg PM2.5 and ${communityProjection.weeklyCo2SavedKg} kg CO2e/week!`,
+    ].join(' ');
+
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard) {
+        await navigator.clipboard.writeText(summary);
+      }
+      setCopiedAlert(true);
+      setTimeout(() => setCopiedAlert(false), 3000);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : 'clipboard unavailable';
+      console.warn(`[ImpactSimulator] Clipboard copy skipped: ${reason}`);
+    }
+  }
 
   return (
     <div className="stack">
@@ -47,8 +71,10 @@ export function ImpactSimulator({
               className="dose-progress dose-progress-danger"
               value={100}
               max={100}
-              aria-valuetext={`${personalHealth.baselineDailyDoseUg} micrograms per day`}
-            />
+              aria-label={`Unmitigated daily PM2.5 dose: ${personalHealth.baselineDailyDoseUg} micrograms per day`}
+            >
+              100%
+            </progress>
           </div>
 
           <div className="dose-row">
@@ -63,8 +89,10 @@ export function ImpactSimulator({
               className="dose-progress dose-progress-primary"
               value={optimizedPctOfBaseline}
               max={100}
-              aria-valuetext={`${personalHealth.optimizedDailyDoseUg} micrograms per day (${personalHealth.doseReductionPct}% reduction)`}
-            />
+              aria-label={`Optimized daily PM2.5 dose: ${personalHealth.optimizedDailyDoseUg} micrograms per day`}
+            >
+              {optimizedPctOfBaseline}%
+            </progress>
           </div>
 
           <p className="body-copy-tight">
@@ -76,10 +104,20 @@ export function ImpactSimulator({
         </article>
 
         <article className="item-card card-muted">
-          <h3 className="section-heading">
-            <Leaf size={18} aria-hidden="true" />
-            Direct Emission &amp; Community Impact
-          </h3>
+          <div className="item-header">
+            <h3 className="section-heading">
+              <Leaf size={18} aria-hidden="true" />
+              Direct Emission &amp; Community Impact
+            </h3>
+            <button type="button" className="btn" onClick={() => void handleCopyCommunityAlert()}>
+              {copiedAlert ? (
+                <Check size={14} aria-hidden="true" />
+              ) : (
+                <Share2 size={14} aria-hidden="true" />
+              )}
+              {copiedAlert ? 'Alert Copied!' : 'Copy Neighborhood Alert'}
+            </button>
+          </div>
           <div className="kpi-grid kpi-grid-tight">
             <div className="kpi-tile card-surface">
               <div className="kpi-label">Household CO2e Cut</div>

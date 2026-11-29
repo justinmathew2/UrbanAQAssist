@@ -1,4 +1,4 @@
-import { computeInversionRisk, pm25ToUsAqi } from './engine.js';
+import { computeInversionRisk, pm25ToUsAqi } from './aqi.js';
 import type {
   AirQualitySnapshot,
   HourlyAirQualityPoint,
@@ -89,45 +89,32 @@ interface OpenMeteoWeatherResponse {
   };
 }
 
-/**
- * Generates a realistic 24-hour winter thermal-inversion diurnal curve for simulation or offline resilience.
- */
+function buildSimulatedHourPoint(now: Date, offset: number): HourlyAirQualityPoint {
+  const hour = (now.getHours() + offset) % 24;
+  const hourLabel = `${String(hour).padStart(2, '0')}:00`;
+  const morningPeak = Math.exp(-((hour - 8) ** 2) / 10) * 115;
+  const eveningPeak = Math.exp(-((hour - 21) ** 2) / 11) * 135;
+  const middayDip = Math.exp(-((hour - 14) ** 2) / 8) * 55;
+  const pm25 = Math.max(48, Math.round(108 + morningPeak + eveningPeak - middayDip));
+
+  return {
+    time: new Date(now.getTime() + offset * 3600_000).toISOString(),
+    hourLabel,
+    pm25,
+    pm10: Math.round(pm25 * 1.55),
+    no2: Math.round(38 + morningPeak * 0.42 + eveningPeak * 0.45),
+    usAqi: pm25ToUsAqi(pm25),
+    tempC: Number((8 + Math.exp(-((hour - 14) ** 2) / 18) * 9).toFixed(1)),
+    windKmh: Number((3.2 + Math.exp(-((hour - 14) ** 2) / 16) * 7.5).toFixed(1)),
+    humidityPct: Math.round(86 - Math.exp(-((hour - 14) ** 2) / 18) * 32),
+    boundaryLayerM: Math.round(165 + Math.exp(-((hour - 14) ** 2) / 14) * 580),
+  };
+}
+
+/** Generates a realistic 24-hour winter thermal-inversion diurnal curve. */
 export function buildWinterSmogSimulation(location: LocationInfo): AirQualitySnapshot {
   const now = new Date();
-  const startHour = now.getHours();
-  const hourly: HourlyAirQualityPoint[] = [];
-
-  for (let offset = 0; offset < 24; offset += 1) {
-    const hour = (startHour + offset) % 24;
-    const hourLabel = `${String(hour).padStart(2, '0')}:00`;
-    const morningPeak = Math.exp(-((hour - 8) ** 2) / 10) * 115;
-    const eveningPeak = Math.exp(-((hour - 21) ** 2) / 11) * 135;
-    const middayDip = Math.exp(-((hour - 14) ** 2) / 8) * 55;
-    const pm25 = Math.max(48, Math.round(108 + morningPeak + eveningPeak - middayDip));
-    const pm10 = Math.round(pm25 * 1.55);
-    const no2 = Math.round(38 + morningPeak * 0.42 + eveningPeak * 0.45);
-    const tempC = Number((8 + Math.exp(-((hour - 14) ** 2) / 18) * 9).toFixed(1));
-    const windKmh = Number(
-      (3.2 + Math.exp(-((hour - 14) ** 2) / 16) * 7.5).toFixed(1),
-    );
-    const humidityPct = Math.round(86 - Math.exp(-((hour - 14) ** 2) / 18) * 32);
-    const boundaryLayerM = Math.round(165 + Math.exp(-((hour - 14) ** 2) / 14) * 580);
-
-    const pointTime = new Date(now.getTime() + offset * 3600_000).toISOString();
-    hourly.push({
-      time: pointTime,
-      hourLabel,
-      pm25,
-      pm10,
-      no2,
-      usAqi: pm25ToUsAqi(pm25),
-      tempC,
-      windKmh,
-      humidityPct,
-      boundaryLayerM,
-    });
-  }
-
+  const hourly = Array.from({ length: 24 }, (_, offset) => buildSimulatedHourPoint(now, offset));
   const current = hourly[0];
   return {
     location,
@@ -139,6 +126,7 @@ export function buildWinterSmogSimulation(location: LocationInfo): AirQualitySna
   };
 }
 
+/** Searches matching urban locations via Open-Meteo geocoding with preset fallback. */
 export async function searchOpenMeteoLocations(
   query: string,
   fetchJson: JsonFetcher,
@@ -168,11 +156,54 @@ export async function searchOpenMeteoLocations(
     }));
 
     return remoteResults.length > 0 ? remoteResults : presetMatches;
-  } catch {
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : 'geocode request failed';
+    console.warn(`[airQuality] Using preset match fallback for "${query}": ${reason}`);
     return presetMatches;
   }
 }
 
+function readHourlyValue(
+  series: Array<number | null> | undefined,
+  idx: number,
+  fallback: number,
+): number {
+  const value = series?.[idx];
+  return value === null || value === undefined ? fallback : value;
+}
+
+function mapHourlyPoint(
+  timeStr: string,
+  idx: number,
+  aqData: OpenMeteoAirQualityResponse,
+  wxData: OpenMeteoWeatherResponse,
+): HourlyAirQualityPoint {
+  const pm25 = Math.max(1, Number(readHourlyValue(aqData.hourly?.pm2_5, idx, 25).toFixed(1)));
+  const pm10 = Math.max(
+    1,
+    Number(readHourlyValue(aqData.hourly?.pm10, idx, pm25 * 1.4).toFixed(1)),
+  );
+  const no2 = Math.max(
+    0,
+    Number(readHourlyValue(aqData.hourly?.nitrogen_dioxide, idx, 18).toFixed(1)),
+  );
+  const usAqi = Math.round(readHourlyValue(aqData.hourly?.us_aqi, idx, pm25ToUsAqi(pm25)));
+
+  return {
+    time: timeStr,
+    hourLabel: timeStr.includes('T') ? timeStr.split('T')[1].slice(0, 5) : '12:00',
+    pm25,
+    pm10,
+    no2,
+    usAqi,
+    tempC: Number(readHourlyValue(wxData.hourly?.temperature_2m, idx, 14).toFixed(1)),
+    windKmh: Number(readHourlyValue(wxData.hourly?.wind_speed_10m, idx, 8).toFixed(1)),
+    humidityPct: Math.round(readHourlyValue(wxData.hourly?.relative_humidity_2m, idx, 65)),
+    boundaryLayerM: Math.round(readHourlyValue(wxData.hourly?.boundary_layer_height, idx, 450)),
+  };
+}
+
+/** Fetches live hourly air quality and meteorology telemetry from Open-Meteo. */
 export async function fetchOpenMeteoSnapshot(
   location: LocationInfo,
   fetchJson: JsonFetcher,
@@ -205,35 +236,11 @@ export async function fetchOpenMeteoSnapshot(
   }
 
   const nowMs = Date.now();
-  let startIdx = times.findIndex((t) => Date.parse(t) >= nowMs - 3600_000);
-  if (startIdx < 0) startIdx = 0;
-
-  const hourly: HourlyAirQualityPoint[] = [];
-  for (let i = startIdx; i < Math.min(times.length, startIdx + 24); i += 1) {
-    const pm25 = Math.max(1, Number((aqData.hourly?.pm2_5?.[i] ?? 25).toFixed(1)));
-    const pm10 = Math.max(1, Number((aqData.hourly?.pm10?.[i] ?? pm25 * 1.4).toFixed(1)));
-    const no2 = Math.max(0, Number((aqData.hourly?.nitrogen_dioxide?.[i] ?? 18).toFixed(1)));
-    const usAqi = Math.round(aqData.hourly?.us_aqi?.[i] ?? pm25ToUsAqi(pm25));
-    const tempC = Number((wxData.hourly?.temperature_2m?.[i] ?? 14).toFixed(1));
-    const windKmh = Number((wxData.hourly?.wind_speed_10m?.[i] ?? 8).toFixed(1));
-    const humidityPct = Math.round(wxData.hourly?.relative_humidity_2m?.[i] ?? 65);
-    const boundaryLayerM = Math.round(wxData.hourly?.boundary_layer_height?.[i] ?? 450);
-
-    const timeStr = times[i];
-    const hourPart = timeStr.includes('T') ? timeStr.split('T')[1].slice(0, 5) : '12:00';
-    hourly.push({
-      time: timeStr,
-      hourLabel: hourPart,
-      pm25,
-      pm10,
-      no2,
-      usAqi,
-      tempC,
-      windKmh,
-      humidityPct,
-      boundaryLayerM,
-    });
-  }
+  const foundIdx = times.findIndex((t) => Date.parse(t) >= nowMs - 3600_000);
+  const startIdx = foundIdx < 0 ? 0 : foundIdx;
+  const hourly = times
+    .slice(startIdx, startIdx + 24)
+    .map((t, offset) => mapHourlyPoint(t, startIdx + offset, aqData, wxData));
 
   const current = hourly[0];
   return {
@@ -245,4 +252,3 @@ export async function fetchOpenMeteoSnapshot(
     inversionRisk: computeInversionRisk(current),
   };
 }
-

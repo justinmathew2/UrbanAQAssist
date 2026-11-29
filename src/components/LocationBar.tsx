@@ -1,4 +1,4 @@
-import { MapPin, Search } from 'lucide-react';
+import { LocateFixed, MapPin, Search } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import type { LocationInfo } from '@shared/types';
 import { searchLocationsApi } from '../api/client';
@@ -41,6 +41,29 @@ export function LocationBar({
     }
   }
 
+  function handleUseMyLocation() {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setError('Browser geolocation is unavailable. Search your city above.');
+      return;
+    }
+    setError(null);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        onSelectLocation({
+          name: 'My Current Location',
+          country: 'GPS',
+          latitude: Number(pos.coords.latitude.toFixed(4)),
+          longitude: Number(pos.coords.longitude.toFixed(4)),
+          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'auto',
+        });
+      },
+      () => {
+        setError('Location access denied. Select a preset or search your city.');
+      },
+      { timeout: 6000 },
+    );
+  }
+
   return (
     <section className="card location-bar" aria-label="City and air quality location selector">
       <form className="search-row" onSubmit={handleSearch}>
@@ -60,6 +83,10 @@ export function LocationBar({
         <button type="submit" className="btn btn-primary" disabled={searching}>
           <Search size={16} aria-hidden="true" />
           {searching ? 'Searching...' : 'Search City'}
+        </button>
+        <button type="button" className="btn" onClick={handleUseMyLocation}>
+          <LocateFixed size={16} aria-hidden="true" />
+          Use My Location
         </button>
       </form>
 

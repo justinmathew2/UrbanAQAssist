@@ -101,3 +101,4 @@ describe('Grounded Copilot & Gemini Integration Helpers', () => {
     ).toThrow();
   });
 });
+

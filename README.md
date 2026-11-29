@@ -58,16 +58,18 @@ React + Vite UI (src/)  ──►  Express + TypeScript API (server/)  ──►
 
 ### Key Features
 
-- **Location Intelligence:** Search any city worldwide via Open-Meteo Geocoding or select instant presets (`New Delhi`, `Lahore`, `Beijing`, `Milan`, `Salt Lake City`, `London`), plus a **Simulate Winter Smog** mode to test 200+ AQI thermal-inversion conditions anytime.
+- **Location Intelligence:** Search any city worldwide via Open-Meteo Geocoding, use 1-click browser **GPS Geolocation**, or select instant presets (`New Delhi`, `Lahore`, `Beijing`, `Milan`, `Salt Lake City`, `London`), plus a **Simulate Winter Smog** mode to test 200+ AQI thermal-inversion conditions anytime.
+- **Interactive Routines & Community Sharing:** Track completed daily low-emission routines in real time and copy a pre-formatted **Neighborhood Smog Alert** tailored to your city's dispersion window.
 - **Security & Efficiency:**
+  - Zero known npm dependency vulnerabilities (`npm audit` clean with `zod >= 4.6.7`).
   - Strict `zod` schema validation on all API routes, 32 KB JSON payload limit, and `express` `X-Powered-By` disabled.
-  - Defensive HTTP headers (`Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`).
+  - Defensive HTTP headers (`Content-Security-Policy` without `unsafe-inline`, `Strict-Transport-Security`, `Cross-Origin-Opener-Policy`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`).
   - Outbound URL host allowlist (SSRF protection), sliding-window IP rate limiter, and prompt-injection filtering with `<user_question>` delimiter isolation.
-  - Bounded LRU-TTL in-memory caching (15 min for AQI/weather, 60 min for geocoding).
+  - Bounded LRU-TTL in-memory caching (15 min for AQI/weather, 60 min for geocoding) and a static-deploy build mode (`npm run build:static`) that eliminates redundant `/api/*` network probes on Firebase Hosting.
 - **Accessibility (WCAG-Aligned):**
-  - Skip-to-main-content link, semantic landmarks, `aria-live="polite"` status/log updates, keyboard-navigable tabs and controls, and `prefers-reduced-motion` support.
+  - Skip-to-main-content link, semantic landmarks (`<header>`, `<nav>`, `<main>`, `<aside>`, `<footer>`), `aria-live="polite"` status/log updates, WAI-ARIA arrow-key tab navigation, an expandable **24-Hour Air Quality Data Table**, WCAG 1.4.11 (`>= 3:1`) form control border contrast, and `prefers-reduced-motion` support.
   - Color-blind-safe severity badges paired with explicit level tags (`[Level 1 - Safe]` .. `[Level 6 - Hazardous]`) and icons.
-  - Header toggles for **Large Text** and **High Contrast** mode.
+  - Header toggles for **Large Text** and **High Contrast** mode persisted in `localStorage`, plus a React `ErrorBoundary`.
 
 ### Local Setup & Running
 

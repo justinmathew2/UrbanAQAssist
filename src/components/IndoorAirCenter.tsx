@@ -5,15 +5,18 @@ interface IndoorAirCenterProps {
   plan: AssistantPlan;
 }
 
+const VENTILATION_BADGE_CLASS: Record<
+  AssistantPlan['ventilation']['action'],
+  string
+> = {
+  CROSS_VENTILATE: 'tier-good',
+  BRIEF_PURGE: 'tier-moderate',
+  KEEP_SEALED: 'tier-unhealthy',
+};
+
 export function IndoorAirCenter({ plan }: IndoorAirCenterProps) {
   const { ventilation, purifierSizing, indoorHacks } = plan;
-
-  const decisionClass =
-    ventilation.action === 'CROSS_VENTILATE'
-      ? 'tier-good'
-      : ventilation.action === 'BRIEF_PURGE'
-        ? 'tier-moderate'
-        : 'tier-unhealthy';
+  const decisionClass = VENTILATION_BADGE_CLASS[ventilation.action];
 
   return (
     <div className="stack">

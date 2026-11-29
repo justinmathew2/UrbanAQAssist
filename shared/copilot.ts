@@ -156,6 +156,23 @@ function buildOverviewAnswer(
   };
 }
 
+function selectIntentAnswer(
+  normalizedQuestion: string,
+  plan: AssistantPlan,
+  profile: HouseholdProfile,
+): { answer: string; highlights: string[] } {
+  if (matchesAnyKeyword(normalizedQuestion, OUTDOOR_KEYWORDS)) {
+    return buildOutdoorAnswer(plan);
+  }
+  if (matchesAnyKeyword(normalizedQuestion, INDOOR_KEYWORDS)) {
+    return buildIndoorAnswer(plan, profile);
+  }
+  if (matchesAnyKeyword(normalizedQuestion, IMPACT_KEYWORDS)) {
+    return buildImpactAnswer(plan);
+  }
+  return buildOverviewAnswer(plan, profile);
+}
+
 /** Synthesizes a grounded, impact-quantified response locally when Gemini API is unavailable. */
 export function buildDeterministicGroundedResponse(
   question: string,
@@ -177,15 +194,7 @@ export function buildDeterministicGroundedResponse(
     };
   }
 
-  const normalized = question.toLowerCase();
-  const selected = matchesAnyKeyword(normalized, OUTDOOR_KEYWORDS)
-    ? buildOutdoorAnswer(plan)
-    : matchesAnyKeyword(normalized, INDOOR_KEYWORDS)
-      ? buildIndoorAnswer(plan, profile)
-      : matchesAnyKeyword(normalized, IMPACT_KEYWORDS)
-        ? buildImpactAnswer(plan)
-        : buildOverviewAnswer(plan, profile);
-
+  const selected = selectIntentAnswer(question.toLowerCase(), plan, profile);
   const { impact } = plan;
   return {
     provider: 'deterministic-grounded',
@@ -256,13 +265,12 @@ export function parseGeminiApiResponse(
     throw new Error('Malformed Gemini JSON payload');
   }
 
+  const fallbackNote = `Direct Impact: -${plan.impact.personalHealth.doseReductionPct}% PM2.5 lung dose & -${plan.impact.emissions.weeklyCo2SavedKg} kg CO2e/week.`;
   return {
     provider: 'gemini',
     model,
     answer: parsed.answer.trim(),
     highlights: Array.isArray(parsed.highlights) ? parsed.highlights.slice(0, 4) : [],
-    directImpactNote:
-      parsed.directImpactNote?.trim() ||
-      `Direct Impact: -${plan.impact.personalHealth.doseReductionPct}% PM2.5 lung dose & -${plan.impact.emissions.weeklyCo2SavedKg} kg CO2e/week.`,
+    directImpactNote: parsed.directImpactNote ? parsed.directImpactNote.trim() : fallbackNote,
   };
 }

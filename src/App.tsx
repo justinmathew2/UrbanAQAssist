@@ -11,6 +11,7 @@ import { IndoorAirCenter } from './components/IndoorAirCenter';
 import { LocationBar } from './components/LocationBar';
 import { RoutineOptimizer } from './components/RoutineOptimizer';
 import { SmogOverview } from './components/SmogOverview';
+import { loadStoredValue, saveStoredValue } from './utils/storage';
 
 type ActiveTab = 'routines' | 'indoor' | 'impact' | 'copilot';
 
@@ -30,6 +31,60 @@ const FALLBACK_CITY: LocationInfo = {
   timezone: 'Asia/Kolkata',
 };
 
+function resolveDataSourceLabel(plan: AssistantPlan | null): string | undefined {
+  if (!plan) return undefined;
+  return plan.snapshot.source === 'open-meteo-live'
+    ? 'Live Open-Meteo Telemetry'
+    : 'Winter Smog Simulation';
+}
+
+function renderActiveTabPanel(params: {
+  activeTab: ActiveTab;
+  plan: AssistantPlan;
+  location: LocationInfo;
+  profile: HouseholdProfile;
+  communityFamilies: number;
+  simulateSevereSmog: boolean;
+  onCommunityFamiliesChange: (nextCount: number) => void;
+}) {
+  const { activeTab, plan } = params;
+  if (activeTab === 'routines') {
+    return (
+      <div id="panel-routines" role="tabpanel" aria-labelledby="tab-routines">
+        <RoutineOptimizer plan={plan} />
+      </div>
+    );
+  }
+  if (activeTab === 'indoor') {
+    return (
+      <div id="panel-indoor" role="tabpanel" aria-labelledby="tab-indoor">
+        <IndoorAirCenter plan={plan} />
+      </div>
+    );
+  }
+  if (activeTab === 'impact') {
+    return (
+      <div id="panel-impact" role="tabpanel" aria-labelledby="tab-impact">
+        <ImpactSimulator
+          plan={plan}
+          communityFamilies={params.communityFamilies}
+          onCommunityFamiliesChange={params.onCommunityFamiliesChange}
+        />
+      </div>
+    );
+  }
+  return (
+    <div id="panel-copilot" role="tabpanel" aria-labelledby="tab-copilot">
+      <CopilotChat
+        location={params.location}
+        profile={params.profile}
+        plan={plan}
+        simulateSevereSmog={params.simulateSevereSmog}
+      />
+    </div>
+  );
+}
+
 function renderTabIcon(id: ActiveTab) {
   switch (id) {
     case 'routines':
@@ -46,15 +101,21 @@ function renderTabIcon(id: ActiveTab) {
 export function App() {
   const [presets, setPresets] = useState<LocationInfo[]>([FALLBACK_CITY]);
   const [selectedLocation, setSelectedLocation] = useState<LocationInfo>(FALLBACK_CITY);
-  const [profile, setProfile] = useState<HouseholdProfile>(DEFAULT_HOUSEHOLD_PROFILE);
+  const [profile, setProfile] = useState<HouseholdProfile>(() =>
+    loadStoredValue('urbanaq_profile', DEFAULT_HOUSEHOLD_PROFILE),
+  );
   const [communityFamilies, setCommunityFamilies] = useState<number>(250);
   const [simulateSevereSmog, setSimulateSevereSmog] = useState<boolean>(false);
   const [activeTab, setActiveTab] = useState<ActiveTab>('routines');
   const [plan, setPlan] = useState<AssistantPlan | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
-  const [largeText, setLargeText] = useState<boolean>(false);
-  const [highContrast, setHighContrast] = useState<boolean>(false);
+  const [largeText, setLargeText] = useState<boolean>(() =>
+    loadStoredValue('urbanaq_large_text', false),
+  );
+  const [highContrast, setHighContrast] = useState<boolean>(() =>
+    loadStoredValue('urbanaq_high_contrast', false),
+  );
 
   const profileRef = useRef(profile);
   const communityFamiliesRef = useRef(communityFamilies);
@@ -66,6 +127,14 @@ export function App() {
   }, [profile, communityFamilies]);
 
   useEffect(() => {
+    saveStoredValue('urbanaq_large_text', largeText);
+  }, [largeText]);
+
+  useEffect(() => {
+    saveStoredValue('urbanaq_high_contrast', highContrast);
+  }, [highContrast]);
+
+  useEffect(() => {
     let active = true;
     fetchPresets()
       .then((data) => {
@@ -74,7 +143,6 @@ export function App() {
           setPresets(data.presets);
           setSelectedLocation(data.presets[0]);
         }
-        setProfile(data.defaultProfile);
       })
       .catch((err) => {
         const message = err instanceof Error ? err.message : 'preset fetch failed';
@@ -121,6 +189,7 @@ export function App() {
 
   function handleProfileChange(nextProfile: HouseholdProfile) {
     setProfile(nextProfile);
+    saveStoredValue('urbanaq_profile', nextProfile);
     if (plan) {
       setPlan(generateAssistantPlan(plan.snapshot, nextProfile, communityFamilies));
     }
@@ -134,18 +203,14 @@ export function App() {
   }
 
   function handleTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, currentIndex: number) {
-    let targetIndex: number | null = null;
-    if (event.key === 'ArrowRight') {
-      targetIndex = (currentIndex + 1) % TAB_ITEMS.length;
-    } else if (event.key === 'ArrowLeft') {
-      targetIndex = (currentIndex - 1 + TAB_ITEMS.length) % TAB_ITEMS.length;
-    } else if (event.key === 'Home') {
-      targetIndex = 0;
-    } else if (event.key === 'End') {
-      targetIndex = TAB_ITEMS.length - 1;
-    }
-
-    if (targetIndex !== null) {
+    const keyMap: Record<string, number> = {
+      ArrowRight: (currentIndex + 1) % TAB_ITEMS.length,
+      ArrowLeft: (currentIndex - 1 + TAB_ITEMS.length) % TAB_ITEMS.length,
+      Home: 0,
+      End: TAB_ITEMS.length - 1,
+    };
+    const targetIndex = keyMap[event.key];
+    if (targetIndex !== undefined) {
       event.preventDefault();
       const targetTab = TAB_ITEMS[targetIndex].id;
       setActiveTab(targetTab);
@@ -174,13 +239,7 @@ export function App() {
         onToggleLargeText={() => setLargeText((v) => !v)}
         highContrast={highContrast}
         onToggleHighContrast={() => setHighContrast((v) => !v)}
-        dataSourceLabel={
-          plan
-            ? plan.snapshot.source === 'open-meteo-live'
-              ? 'Live Open-Meteo Telemetry'
-              : 'Winter Smog Simulation'
-            : undefined
-        }
+        dataSourceLabel={resolveDataSourceLabel(plan)}
       />
 
       <main id="main-content" className="container main-content">
@@ -214,64 +273,43 @@ export function App() {
                   Personalized Air Quality Recommendations
                 </h2>
 
-                <div className="tablist" role="tablist" aria-label="Assistant modules">
-                  {TAB_ITEMS.map((tab, index) => {
-                    const isSelected = activeTab === tab.id;
-                    return (
-                      <button
-                        key={tab.id}
-                        ref={(el) => {
-                          tabRefs.current[tab.id] = el;
-                        }}
-                        type="button"
-                        role="tab"
-                        id={`tab-${tab.id}`}
-                        tabIndex={isSelected ? 0 : -1}
-                        aria-selected={isSelected}
-                        aria-controls={`panel-${tab.id}`}
-                        className="tab-btn"
-                        onClick={() => setActiveTab(tab.id)}
-                        onKeyDown={(e) => handleTabKeyDown(e, index)}
-                      >
-                        {renderTabIcon(tab.id)}
-                        {tab.label}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {activeTab === 'routines' && (
-                  <div id="panel-routines" role="tabpanel" aria-labelledby="tab-routines">
-                    <RoutineOptimizer plan={plan} />
+                <nav aria-label="Assistant modules">
+                  <div className="tablist" role="tablist">
+                    {TAB_ITEMS.map((tab, index) => {
+                      const isSelected = activeTab === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          ref={(el) => {
+                            tabRefs.current[tab.id] = el;
+                          }}
+                          type="button"
+                          role="tab"
+                          id={`tab-${tab.id}`}
+                          tabIndex={isSelected ? 0 : -1}
+                          aria-selected={isSelected}
+                          aria-controls={`panel-${tab.id}`}
+                          className="tab-btn"
+                          onClick={() => setActiveTab(tab.id)}
+                          onKeyDown={(e) => handleTabKeyDown(e, index)}
+                        >
+                          {renderTabIcon(tab.id)}
+                          {tab.label}
+                        </button>
+                      );
+                    })}
                   </div>
-                )}
+                </nav>
 
-                {activeTab === 'indoor' && (
-                  <div id="panel-indoor" role="tabpanel" aria-labelledby="tab-indoor">
-                    <IndoorAirCenter plan={plan} />
-                  </div>
-                )}
-
-                {activeTab === 'impact' && (
-                  <div id="panel-impact" role="tabpanel" aria-labelledby="tab-impact">
-                    <ImpactSimulator
-                      plan={plan}
-                      communityFamilies={communityFamilies}
-                      onCommunityFamiliesChange={handleCommunityChange}
-                    />
-                  </div>
-                )}
-
-                {activeTab === 'copilot' && (
-                  <div id="panel-copilot" role="tabpanel" aria-labelledby="tab-copilot">
-                    <CopilotChat
-                      location={selectedLocation}
-                      profile={profile}
-                      plan={plan}
-                      simulateSevereSmog={simulateSevereSmog}
-                    />
-                  </div>
-                )}
+                {renderActiveTabPanel({
+                  activeTab,
+                  plan,
+                  location: selectedLocation,
+                  profile,
+                  communityFamilies,
+                  simulateSevereSmog,
+                  onCommunityFamiliesChange: handleCommunityChange,
+                })}
               </section>
             </div>
           </>

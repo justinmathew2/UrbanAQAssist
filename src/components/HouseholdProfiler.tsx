@@ -6,6 +6,77 @@ interface HouseholdProfilerProps {
   onChange: (next: HouseholdProfile) => void;
 }
 
+interface SelectOption<T extends string> {
+  value: T;
+  label: string;
+}
+
+function SelectField<T extends string>({
+  id,
+  label,
+  value,
+  options,
+  onSelect,
+}: {
+  id: string;
+  label: string;
+  value: T;
+  options: ReadonlyArray<SelectOption<T>>;
+  onSelect: (next: T) => void;
+}) {
+  return (
+    <div className="field-group">
+      <label htmlFor={id}>{label}</label>
+      <select
+        id={id}
+        className="select"
+        value={value}
+        onChange={(e) => onSelect(e.target.value as T)}
+      >
+        {options.map((opt) => (
+          <option key={opt.value} value={opt.value}>
+            {opt.label}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+const COMMUTE_OPTIONS: ReadonlyArray<SelectOption<HouseholdProfile['commuteMode']>> = [
+  { value: 'car_petrol', label: 'Petrol / Diesel Car' },
+  { value: 'two_wheeler', label: 'Fuel Two-Wheeler / Scooter' },
+  { value: 'public_transit', label: 'Metro / Public Bus' },
+  { value: 'walk_cycle', label: 'Walk / Bicycle' },
+  { value: 'wfh', label: 'Work / Study From Home' },
+];
+
+const COOKING_OPTIONS: ReadonlyArray<SelectOption<HouseholdProfile['cookingFuel']>> = [
+  { value: 'gas_lpg', label: 'Gas / LPG Stove' },
+  { value: 'biomass_wood', label: 'Wood / Biomass / Charcoal' },
+  { value: 'induction_electric', label: 'Electric / Induction' },
+];
+
+const HEATING_OPTIONS: ReadonlyArray<SelectOption<HouseholdProfile['heatingSource']>> = [
+  { value: 'space_heater_resistive', label: 'Electric Space Heater' },
+  { value: 'electric_heat_pump', label: 'Heat Pump / Inverter AC' },
+  { value: 'gas_radiator', label: 'Unvented Gas Heater' },
+  { value: 'wood_coal_stove', label: 'Wood / Coal Fireplace' },
+  { value: 'none', label: 'No Active Heating' },
+];
+
+const SEAL_OPTIONS: ReadonlyArray<SelectOption<HouseholdProfile['housingSeal']>> = [
+  { value: 'drafty', label: 'Drafty / Older Frames' },
+  { value: 'standard', label: 'Standard Urban Apartment' },
+  { value: 'well_sealed', label: 'Well-Sealed Double Glazed' },
+];
+
+const BUDGET_OPTIONS: ReadonlyArray<SelectOption<HouseholdProfile['budgetTier']>> = [
+  { value: 'zero_cost', label: 'Zero-Cost Habits Only' },
+  { value: 'low_cost', label: 'Low-Cost DIY (< $40)' },
+  { value: 'moderate_upgrade', label: 'HEPA / Clean Tech Upgrade' },
+];
+
 export function HouseholdProfiler({ profile, onChange }: HouseholdProfilerProps) {
   function update<K extends keyof HouseholdProfile>(key: K, value: HouseholdProfile[K]) {
     onChange({ ...profile, [key]: value });
@@ -52,23 +123,13 @@ export function HouseholdProfiler({ profile, onChange }: HouseholdProfilerProps)
           </div>
         </fieldset>
 
-        <div className="field-group">
-          <label htmlFor="commute-mode">Primary Daily Commute</label>
-          <select
-            id="commute-mode"
-            className="select"
-            value={profile.commuteMode}
-            onChange={(e) =>
-              update('commuteMode', e.target.value as HouseholdProfile['commuteMode'])
-            }
-          >
-            <option value="car_petrol">Petrol / Diesel Car</option>
-            <option value="two_wheeler">Fuel Two-Wheeler / Scooter</option>
-            <option value="public_transit">Metro / Public Bus</option>
-            <option value="walk_cycle">Walk / Bicycle</option>
-            <option value="wfh">Work / Study From Home</option>
-          </select>
-        </div>
+        <SelectField
+          id="commute-mode"
+          label="Primary Daily Commute"
+          value={profile.commuteMode}
+          options={COMMUTE_OPTIONS}
+          onSelect={(v) => update('commuteMode', v)}
+        />
 
         <div className="field-group">
           <label htmlFor="commute-km">
@@ -86,55 +147,29 @@ export function HouseholdProfiler({ profile, onChange }: HouseholdProfilerProps)
           />
         </div>
 
-        <div className="field-group">
-          <label htmlFor="cooking-fuel">Cooking Fuel</label>
-          <select
-            id="cooking-fuel"
-            className="select"
-            value={profile.cookingFuel}
-            onChange={(e) =>
-              update('cookingFuel', e.target.value as HouseholdProfile['cookingFuel'])
-            }
-          >
-            <option value="gas_lpg">Gas / LPG Stove</option>
-            <option value="biomass_wood">Wood / Biomass / Charcoal</option>
-            <option value="induction_electric">Electric / Induction</option>
-          </select>
-        </div>
+        <SelectField
+          id="cooking-fuel"
+          label="Cooking Fuel"
+          value={profile.cookingFuel}
+          options={COOKING_OPTIONS}
+          onSelect={(v) => update('cookingFuel', v)}
+        />
 
-        <div className="field-group">
-          <label htmlFor="heating-source">Winter Heating Method</label>
-          <select
-            id="heating-source"
-            className="select"
-            value={profile.heatingSource}
-            onChange={(e) =>
-              update('heatingSource', e.target.value as HouseholdProfile['heatingSource'])
-            }
-          >
-            <option value="space_heater_resistive">Electric Space Heater</option>
-            <option value="electric_heat_pump">Heat Pump / Inverter AC</option>
-            <option value="gas_radiator">Unvented Gas Heater</option>
-            <option value="wood_coal_stove">Wood / Coal Fireplace</option>
-            <option value="none">No Active Heating</option>
-          </select>
-        </div>
+        <SelectField
+          id="heating-source"
+          label="Winter Heating Method"
+          value={profile.heatingSource}
+          options={HEATING_OPTIONS}
+          onSelect={(v) => update('heatingSource', v)}
+        />
 
-        <div className="field-group">
-          <label htmlFor="housing-seal">Window &amp; Door Sealing</label>
-          <select
-            id="housing-seal"
-            className="select"
-            value={profile.housingSeal}
-            onChange={(e) =>
-              update('housingSeal', e.target.value as HouseholdProfile['housingSeal'])
-            }
-          >
-            <option value="drafty">Drafty / Older Frames</option>
-            <option value="standard">Standard Urban Apartment</option>
-            <option value="well_sealed">Well-Sealed Double Glazed</option>
-          </select>
-        </div>
+        <SelectField
+          id="housing-seal"
+          label="Window & Door Sealing"
+          value={profile.housingSeal}
+          options={SEAL_OPTIONS}
+          onSelect={(v) => update('housingSeal', v)}
+        />
 
         <div className="field-group">
           <label htmlFor="room-area">Main Living/Bedroom Size: {profile.roomAreaSqm} m2</label>
@@ -150,21 +185,13 @@ export function HouseholdProfiler({ profile, onChange }: HouseholdProfilerProps)
           />
         </div>
 
-        <div className="field-group">
-          <label htmlFor="budget-tier">Action Budget Preference</label>
-          <select
-            id="budget-tier"
-            className="select"
-            value={profile.budgetTier}
-            onChange={(e) =>
-              update('budgetTier', e.target.value as HouseholdProfile['budgetTier'])
-            }
-          >
-            <option value="zero_cost">Zero-Cost Habits Only</option>
-            <option value="low_cost">Low-Cost DIY (&lt; $40)</option>
-            <option value="moderate_upgrade">HEPA / Clean Tech Upgrade</option>
-          </select>
-        </div>
+        <SelectField
+          id="budget-tier"
+          label="Action Budget Preference"
+          value={profile.budgetTier}
+          options={BUDGET_OPTIONS}
+          onSelect={(v) => update('budgetTier', v)}
+        />
 
         <label className="checkbox-item">
           <input

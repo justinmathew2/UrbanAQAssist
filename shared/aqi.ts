@@ -87,6 +87,31 @@ const AQI_TIER_RULES: ReadonlyArray<TierRule> = [
   },
 ];
 
+interface InversionFactorRule {
+  maxThreshold: number;
+  points: number;
+  label?: string;
+}
+
+function scoreThreshold(
+  value: number,
+  rules: ReadonlyArray<InversionFactorRule>,
+): { points: number; label?: string } {
+  for (const rule of rules) {
+    if (value <= rule.maxThreshold) {
+      return { points: rule.points, label: rule.label };
+    }
+  }
+  return { points: 0 };
+}
+
+function resolveInversionLevel(score: number): InversionRisk['level'] {
+  if (score >= 72) return 'Severe';
+  if (score >= 50) return 'High';
+  if (score >= 28) return 'Moderate';
+  return 'Low';
+}
+
 /** Converts PM2.5 concentration (ug/m3) into US EPA AQI. */
 export function pm25ToUsAqi(pm25: number): number {
   const c = Math.max(0, pm25);
@@ -100,59 +125,36 @@ export function pm25ToUsAqi(pm25: number): number {
 
 /** Evaluates winter thermal-inversion trapping risk from meteorology and boundary layer height. */
 export function computeInversionRisk(point: HourlyAirQualityPoint): InversionRisk {
-  let score = 0;
-  const drivers: string[] = [];
+  const factors = [
+    scoreThreshold(point.windKmh, [
+      { maxThreshold: 4.99, points: 35, label: `calm winds (${roundTo(point.windKmh, 1)} km/h)` },
+      { maxThreshold: 9.99, points: 22, label: `light winds (${roundTo(point.windKmh, 1)} km/h)` },
+      { maxThreshold: 14.99, points: 10 },
+    ]),
+    scoreThreshold(point.boundaryLayerM, [
+      { maxThreshold: 249.99, points: 35, label: `shallow mixing lid (${Math.round(point.boundaryLayerM)} m)` },
+      { maxThreshold: 449.99, points: 20, label: `compressed boundary layer (${Math.round(point.boundaryLayerM)} m)` },
+      { maxThreshold: 699.99, points: 8 },
+    ]),
+    scoreThreshold(point.tempC, [
+      { maxThreshold: 10, points: 18, label: `cold surface air (${roundTo(point.tempC, 1)}°C)` },
+      { maxThreshold: 16, points: 10 },
+    ]),
+    scoreThreshold(-point.humidityPct, [
+      { maxThreshold: -75, points: 12, label: `high moisture trapping (${Math.round(point.humidityPct)}%)` },
+      { maxThreshold: -60, points: 6 },
+    ]),
+  ];
 
-  if (point.windKmh < 5) {
-    score += 35;
-    drivers.push(`calm winds (${roundTo(point.windKmh, 1)} km/h)`);
-  } else if (point.windKmh < 10) {
-    score += 22;
-    drivers.push(`light winds (${roundTo(point.windKmh, 1)} km/h)`);
-  } else if (point.windKmh < 15) {
-    score += 10;
-  }
-
-  if (point.boundaryLayerM < 250) {
-    score += 35;
-    drivers.push(`shallow mixing lid (${Math.round(point.boundaryLayerM)} m)`);
-  } else if (point.boundaryLayerM < 450) {
-    score += 20;
-    drivers.push(`compressed boundary layer (${Math.round(point.boundaryLayerM)} m)`);
-  } else if (point.boundaryLayerM < 700) {
-    score += 8;
-  }
-
-  if (point.tempC <= 10) {
-    score += 18;
-    drivers.push(`cold surface air (${roundTo(point.tempC, 1)}°C)`);
-  } else if (point.tempC <= 16) {
-    score += 10;
-  }
-
-  if (point.humidityPct >= 75) {
-    score += 12;
-    drivers.push(`high moisture trapping (${Math.round(point.humidityPct)}%)`);
-  } else if (point.humidityPct >= 60) {
-    score += 6;
-  }
-
-  const clampedScore = clamp(score, 0, 100);
-  const level: InversionRisk['level'] =
-    clampedScore >= 72
-      ? 'Severe'
-      : clampedScore >= 50
-        ? 'High'
-        : clampedScore >= 28
-          ? 'Moderate'
-          : 'Low';
-
+  const total = factors.reduce((sum, f) => sum + f.points, 0);
+  const drivers = factors.map((f) => f.label).filter((v): v is string => Boolean(v));
+  const score = clamp(total, 0, 100);
   const reason =
     drivers.length > 0
       ? `Pollutants are trapped near street level due to ${drivers.join(', ')}.`
       : 'Atmospheric mixing and wind speed allow healthy pollutant dispersion.';
 
-  return { level, score: clampedScore, reason };
+  return { level: resolveInversionLevel(score), score, reason };
 }
 
 /** Classifies AQI severity using a uniform rule table and household sensitivity multiplier. */

@@ -5,6 +5,14 @@ interface SmogOverviewProps {
   plan: AssistantPlan;
 }
 
+function renderTierIcon(tier: AssistantPlan['classification']['tier']) {
+  if (tier === 'good') return <CheckCircle2 size={15} aria-hidden="true" />;
+  if (tier === 'moderate' || tier === 'sensitive') {
+    return <CloudFog size={15} aria-hidden="true" />;
+  }
+  return <AlertTriangle size={15} aria-hidden="true" />;
+}
+
 export function SmogOverview({ plan }: SmogOverviewProps) {
   const { snapshot, classification, windows } = plan;
   const { current, hourly, inversionRisk, location } = snapshot;
@@ -25,12 +33,10 @@ export function SmogOverview({ plan }: SmogOverviewProps) {
     })
     .join(' ');
 
-  const TierIcon =
-    classification.tier === 'good'
-      ? CheckCircle2
-      : classification.tier === 'moderate' || classification.tier === 'sensitive'
-        ? CloudFog
-        : AlertTriangle;
+  const sourceText =
+    snapshot.source === 'open-meteo-live'
+      ? 'Live Open-Meteo atmospheric & AQI telemetry'
+      : 'Winter thermal-inversion smog simulation';
 
   return (
     <section
@@ -44,14 +50,10 @@ export function SmogOverview({ plan }: SmogOverviewProps) {
             <h2 className="section-heading-lg">
               {location.name}, {location.country}
             </h2>
-            <p className="muted muted-top">
-              {snapshot.source === 'open-meteo-live'
-                ? 'Live Open-Meteo atmospheric & AQI telemetry'
-                : 'Winter thermal-inversion smog simulation'}
-            </p>
+            <p className="muted muted-top">{sourceText}</p>
           </div>
           <span className={`badge tier-${classification.tier}`}>
-            <TierIcon size={15} aria-hidden="true" />
+            {renderTierIcon(classification.tier)}
             {classification.accessibleTag} {classification.label}
           </span>
         </div>
@@ -114,7 +116,7 @@ export function SmogOverview({ plan }: SmogOverviewProps) {
           <text
             x={padX + 4}
             y={padY + plotH - (35 / maxPm) * plotH - 4}
-            fontSize="10"
+            fontSize="11"
             fill="#115e59"
             fontWeight="700"
           >
@@ -141,7 +143,7 @@ export function SmogOverview({ plan }: SmogOverviewProps) {
                   x={x}
                   y={chartHeight - 3}
                   textAnchor="middle"
-                  fontSize="10"
+                  fontSize="11"
                   fill="#334155"
                 >
                   {pt.hourLabel}
@@ -165,6 +167,34 @@ export function SmogOverview({ plan }: SmogOverviewProps) {
             </div>
           </div>
         </div>
+
+        <details className="hourly-details">
+          <summary>Accessible 24-Hour Air Quality Data Table</summary>
+          <div className="table-scroll">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th scope="col">Hour</th>
+                  <th scope="col">PM2.5 (ug/m3)</th>
+                  <th scope="col">US AQI</th>
+                  <th scope="col">Wind (km/h)</th>
+                  <th scope="col">Mixing Lid (m)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {hourly.filter((_, idx) => idx % 3 === 0).map((pt) => (
+                  <tr key={pt.time}>
+                    <td>{pt.hourLabel}</td>
+                    <td>{pt.pm25}</td>
+                    <td>{pt.usAqi}</td>
+                    <td>{pt.windKmh}</td>
+                    <td>{pt.boundaryLayerM}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
       </div>
     </section>
   );

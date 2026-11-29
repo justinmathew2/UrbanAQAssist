@@ -236,4 +236,20 @@ describe('UrbanAQ API & Security Suite', () => {
     expect(nextCalls).toBe(2);
     expect(lastStatus).toBe(429);
   });
+
+  it('returns 400 for malformed assistant payload or short search query', async () => {
+    const shortSearch = await invokeApp(app, { method: 'GET', path: '/api/locations?q=a' });
+    expect(shortSearch.status).toBe(400);
+
+    const badAssistant = await invokeApp(app, {
+      method: 'POST',
+      path: '/api/assistant',
+      body: {
+        location: PRESET_LOCATIONS[0],
+        profile: DEFAULT_HOUSEHOLD_PROFILE,
+        question: 'x',
+      },
+    });
+    expect(badAssistant.status).toBe(400);
+  });
 });

@@ -5,6 +5,7 @@
   --text: #0f172a;
   --text-muted: #334155;
   --border: #cbd5e1;
+  --control-border: #64748b;
   --primary: #0f766e;
   --primary-strong: #115e59;
   --primary-soft: #ccfbf1;
@@ -268,7 +269,7 @@ body {
 .select {
   width: 100%;
   padding: 0.55rem 0.75rem;
-  border: 1px solid var(--border);
+  border: 1px solid var(--control-border);
   border-radius: 8px;
   background: var(--surface);
   color: var(--text);
@@ -725,6 +726,55 @@ body {
   padding: 0.9rem 0;
   font-size: 0.82rem;
   color: var(--text-muted);
+}
+
+.hourly-details {
+  margin-top: 0.65rem;
+  font-size: 0.85rem;
+}
+
+.hourly-details summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--primary-strong);
+}
+
+.table-scroll {
+  overflow-x: auto;
+  margin-top: 0.5rem;
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+
+.data-table th,
+.data-table td {
+  text-align: left;
+  padding: 0.35rem 0.5rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.data-table th {
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.routine-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.routine-check input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--primary);
 }
 
 @media (max-width: 960px) {

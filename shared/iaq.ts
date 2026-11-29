@@ -21,6 +21,35 @@ const BUDGET_TIER_RANK: Record<BudgetTier, number> = {
   moderate_upgrade: 2,
 };
 
+const ZERO_COST_HACKS: ReadonlyArray<IndoorHack> = [
+  {
+    id: 'wet-mop-not-sweep',
+    title: 'Wet-Mop Floors Instead of Dry Sweeping',
+    costTier: 'zero_cost',
+    setupMinutes: 10,
+    expectedPm25DropPct: 18,
+    whyItWorks:
+      'Dry brooms and unsealed vacuums re-suspend settled heavy-metal and soot particles into breathing height for hours.',
+    steps: [
+      'Use a damp microfiber mop or wet cloth every evening during severe smog.',
+      'Wipe window sills and shoe racks near the entrance where coarse PM10 settles.',
+    ],
+  },
+  {
+    id: 'kitchen-capture-protocol',
+    title: 'Lid-On Cooking + Cross-Draft Capture',
+    costTier: 'zero_cost',
+    setupMinutes: 5,
+    expectedPm25DropPct: 24,
+    whyItWorks:
+      'Covering pans reduces cooking aerosol release and shortens burner runtime, cutting both indoor PM2.5 and NO2.',
+    steps: [
+      'Run kitchen exhaust fan 5 minutes before lighting the stove and 10 minutes after.',
+      'Avoid high-temperature pan frying during severe smog advisories; favor steaming or pressure cooking.',
+    ],
+  },
+];
+
 /** Estimates indoor PM2.5 and issues a context-aware ventilation decision. */
 export function computeVentilationAdvice(
   snapshot: AirQualitySnapshot,
@@ -110,46 +139,21 @@ export function buildIndoorHacks(
   profile: HouseholdProfile,
   sizing: PurifierSizing,
 ): IndoorHack[] {
-  const allHacks: IndoorHack[] = [
-    {
-      id: 'wet-mop-not-sweep',
-      title: 'Wet-Mop Floors Instead of Dry Sweeping',
-      costTier: 'zero_cost',
-      setupMinutes: 10,
-      expectedPm25DropPct: 18,
-      whyItWorks:
-        'Dry brooms and unsealed vacuums re-suspend settled heavy-metal and soot particles into breathing height for hours.',
-      steps: [
-        'Use a damp microfiber mop or wet cloth every evening during severe smog.',
-        'Wipe window sills and shoe racks near the entrance where coarse PM10 settles.',
-      ],
-    },
-    {
-      id: 'door-window-draft-seal',
-      title: 'Damp-Towel & Foam Weather-Strip Door Seals',
-      costTier: 'zero_cost',
-      setupMinutes: 15,
-      expectedPm25DropPct: profile.housingSeal === 'drafty' ? 32 : 20,
-      whyItWorks:
-        'Cutting uncontrolled air infiltration during evening temperature inversions prevents outdoor PM2.5 from equalizing indoors.',
-      steps: [
-        'Place rolled damp towels along bottom gaps of exterior doors after 18:00.',
-        'Prioritize sealing the room where children or seniors sleep.',
-      ],
-    },
-    {
-      id: 'kitchen-capture-protocol',
-      title: 'Lid-On Cooking + Cross-Draft Capture',
-      costTier: 'zero_cost',
-      setupMinutes: 5,
-      expectedPm25DropPct: 24,
-      whyItWorks:
-        'Covering pans reduces cooking aerosol release and shortens burner runtime, cutting both indoor PM2.5 and NO2.',
-      steps: [
-        'Run kitchen exhaust fan 5 minutes before lighting the stove and 10 minutes after.',
-        'Avoid high-temperature pan frying during severe smog advisories; favor steaming or pressure cooking.',
-      ],
-    },
+  const draftSealHack: IndoorHack = {
+    id: 'door-window-draft-seal',
+    title: 'Damp-Towel & Foam Weather-Strip Door Seals',
+    costTier: 'zero_cost',
+    setupMinutes: 15,
+    expectedPm25DropPct: profile.housingSeal === 'drafty' ? 32 : 20,
+    whyItWorks:
+      'Cutting uncontrolled air infiltration during evening temperature inversions prevents outdoor PM2.5 from equalizing indoors.',
+    steps: [
+      'Place rolled damp towels along bottom gaps of exterior doors after 18:00.',
+      'Prioritize sealing the room where children or seniors sleep.',
+    ],
+  };
+
+  const paidHacks: IndoorHack[] = [
     {
       id: 'diy-corsi-rosenthal',
       title: `DIY Box-Fan MERV-13 Air Purifier (${sizing.recommendedCadrM3h} m3/h target)`,
@@ -179,5 +183,7 @@ export function buildIndoorHacks(
   ];
 
   const maxRank = BUDGET_TIER_RANK[profile.budgetTier];
-  return allHacks.filter((hack) => BUDGET_TIER_RANK[hack.costTier] <= maxRank);
+  return [ZERO_COST_HACKS[0], draftSealHack, ZERO_COST_HACKS[1], ...paidHacks].filter(
+    (hack) => BUDGET_TIER_RANK[hack.costTier] <= maxRank,
+  );
 }
