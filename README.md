@@ -2,6 +2,9 @@
 
 **[Challenge 6] Urban Air Quality Assistant**
 
+- **Live Deployed App:** https://urbanaq-assist.web.app
+- **Public Repository:** https://github.com/justinmathew2/UrbanAQAssist
+
 UrbanAQ Assist is a GenAI-powered full-stack web application that helps urban families and respiratory-sensitive households navigate severe winter smog, choose low-emission daily routines, improve indoor air quality on any budget, and understand the direct health and environmental impact of every decision.
 
 ---

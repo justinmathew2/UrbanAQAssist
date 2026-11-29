@@ -102,3 +102,4 @@ export function IndoorAirCenter({ plan }: IndoorAirCenterProps) {
     </div>
   );
 }
+

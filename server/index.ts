@@ -8,3 +8,4 @@ app.listen(SERVER_CONFIG.port, () => {
     `UrbanAQ Assist server listening on http://localhost:${SERVER_CONFIG.port} (${SERVER_CONFIG.nodeEnv})`,
   );
 });
+

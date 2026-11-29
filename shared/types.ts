@@ -195,3 +195,4 @@ export interface CopilotResponse {
   highlights: string[];
   directImpactNote: string;
 }
+

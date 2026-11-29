@@ -70,27 +70,7 @@ export const geocodeQuerySchema = z.object({
     .regex(/^[\p{L}\p{N}\s,.-]+$/u, 'Query contains unsupported characters'),
 });
 
-const INJECTION_PATTERNS = [
-  /ignore\s+(all\s+)?(previous|prior|above)\s+instructions/i,
-  /reveal\s+(your\s+)?(system\s+prompt|api\s+key|secret)/i,
-  /act\s+as\s+a\s+different\s+system/i,
-  /<\s*\/?\s*system\s*>/i,
-];
-
-/**
- * Strips control characters and flags obvious prompt-injection attempts.
- */
-export function sanitizeUserPrompt(raw: string): {
-  sanitized: string;
-  flaggedInjection: boolean;
-} {
-  const cleaned = raw.replace(/[\u0000-\u001F\u007F]/g, ' ').trim();
-  const flaggedInjection = INJECTION_PATTERNS.some((pattern) => pattern.test(cleaned));
-  return {
-    sanitized: cleaned.slice(0, 600),
-    flaggedInjection,
-  };
-}
+export { sanitizeUserPrompt } from '../shared/copilot.js';
 
 /**
  * Validates outbound URLs against an explicit host allowlist (SSRF protection).
@@ -164,3 +144,4 @@ export function createRateLimiter(
     next();
   };
 }
+

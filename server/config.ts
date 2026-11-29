@@ -16,3 +16,4 @@ export const SERVER_CONFIG = {
     'generativelanguage.googleapis.com',
   ]),
 } as const;
+

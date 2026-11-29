@@ -16,3 +16,4 @@ COPY --from=builder /app/dist-server ./dist-server
 USER node
 EXPOSE 8080
 CMD ["node", "dist-server/server/index.js"]
+

@@ -178,3 +178,4 @@ export function HouseholdProfiler({ profile, onChange }: HouseholdProfilerProps)
     </aside>
   );
 }
+

@@ -113,3 +113,4 @@ export function LocationBar({
     </section>
   );
 }
+

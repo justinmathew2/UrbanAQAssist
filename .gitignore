@@ -232,4 +232,5 @@ npm-debug.log*
 .env.local
 .env.*.local
 coverage/
+.firebase/
 

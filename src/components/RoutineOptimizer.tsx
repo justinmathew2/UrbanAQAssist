@@ -52,3 +52,4 @@ export function RoutineOptimizer({ plan }: RoutineOptimizerProps) {
     </div>
   );
 }
+
