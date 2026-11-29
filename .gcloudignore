@@ -1,0 +1,11 @@
+.git
+.gitignore
+node_modules/
+dist/
+dist-server/
+.env
+.env.*
+!.env.example
+coverage/
+.vite/
+npm-debug.log*
